@@ -1,0 +1,165 @@
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* Core palette - Shelby-inspired dark theme */
+    --background: 20 20% 9%;
+    --foreground: 330 100% 75%;
+    
+    --card: 20 15% 12%;
+    --card-foreground: 330 100% 75%;
+    
+    --popover: 20 15% 12%;
+    --popover-foreground: 330 100% 75%;
+    
+    /* Hot pink primary */
+    --primary: 330 86% 65%;
+    --primary-foreground: 20 20% 9%;
+    
+    /* Muted brown secondary */
+    --secondary: 20 15% 18%;
+    --secondary-foreground: 330 100% 75%;
+    
+    --muted: 20 10% 20%;
+    --muted-foreground: 20 15% 55%;
+    
+    --accent: 330 86% 65%;
+    --accent-foreground: 20 20% 9%;
+    
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 0 0% 100%;
+    
+    --border: 20 15% 20%;
+    --input: 20 15% 18%;
+    --ring: 330 86% 65%;
+    
+    --radius: 0rem;
+    
+    /* Custom DeFi tokens */
+    --glow-pink: 330 86% 65%;
+    --surface-elevated: 20 15% 14%;
+    --text-secondary: 20 10% 60%;
+    
+    /* Sidebar */
+    --sidebar-background: 20 20% 9%;
+    --sidebar-foreground: 330 100% 75%;
+    --sidebar-primary: 330 86% 65%;
+    --sidebar-primary-foreground: 20 20% 9%;
+    --sidebar-accent: 20 15% 18%;
+    --sidebar-accent-foreground: 330 100% 75%;
+    --sidebar-border: 20 15% 20%;
+    --sidebar-ring: 330 86% 65%;
+  }
+
+  .dark {
+    --background: 20 20% 9%;
+    --foreground: 330 100% 75%;
+    --card: 20 15% 12%;
+    --card-foreground: 330 100% 75%;
+    --popover: 20 15% 12%;
+    --popover-foreground: 330 100% 75%;
+    --primary: 330 86% 65%;
+    --primary-foreground: 20 20% 9%;
+    --secondary: 20 15% 18%;
+    --secondary-foreground: 330 100% 75%;
+    --muted: 20 10% 20%;
+    --muted-foreground: 20 15% 55%;
+    --accent: 330 86% 65%;
+    --accent-foreground: 20 20% 9%;
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 20 15% 20%;
+    --input: 20 15% 18%;
+    --ring: 330 86% 65%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    font-family: 'Space Grotesk', sans-serif;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: 'Space Grotesk', sans-serif;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+}
+
+@layer components {
+  .hero-gradient {
+    background: linear-gradient(180deg, hsl(330 86% 65% / 0.1) 0%, transparent 50%);
+  }
+
+  .glow-effect {
+    box-shadow: 0 0 60px hsl(330 86% 65% / 0.3), 0 0 120px hsl(330 86% 65% / 0.1);
+  }
+
+  .text-gradient {
+    background: linear-gradient(135deg, hsl(330 86% 65%) 0%, hsl(330 86% 75%) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .card-glow {
+    position: relative;
+  }
+
+  .card-glow::before {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    background: linear-gradient(135deg, hsl(330 86% 65% / 0.3) 0%, transparent 50%);
+    border-radius: inherit;
+    z-index: -1;
+    opacity: 0;
+    transition: opacity 0.3s ease;
+  }
+
+  .card-glow:hover::before {
+    opacity: 1;
+  }
+
+  .geometric-decoration {
+    background: hsl(330 86% 65%);
+    clip-path: polygon(0 0, 100% 20%, 100% 80%, 0 100%);
+  }
+
+  .curve-top {
+    border-radius: 100% 100% 0 0 / 100px 100px 0 0;
+  }
+
+  .curve-bottom {
+    border-radius: 0 0 100% 100% / 0 0 100px 100px;
+  }
+}
+
+@layer utilities {
+  .animate-float {
+    animation: float 6s ease-in-out infinite;
+  }
+
+  .animate-pulse-slow {
+    animation: pulse-slow 4s ease-in-out infinite;
+  }
+
+  @keyframes float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-20px); }
+  }
+
+  @keyframes pulse-slow {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.7; }
+  }
+}
