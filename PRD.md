@@ -412,6 +412,7 @@ Danger: < 1.5 (at risk of liquidation)
     ↓
 13. Position created successfully
     ↓
+    
 14. User redirected to /app/positions
 ```
 
