@@ -1,0 +1,9 @@
+[network]
+name = "testnet"
+deployment_fee_rate = 10
+stacks_node_rpc_address = "https://api.testnet.hiro.so"
+
+[accounts.deployer]
+mnemonic = "${DEPLOYER_MNEMONIC}"
+# Replace with your testnet wallet mnemonic
+# Get testnet STX from: https://explorer.hiro.so/sandbox/faucet?chain=testnet

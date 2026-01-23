@@ -4,10 +4,11 @@
  */
 
 import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
-import { useConnect as useStacksConnect } from '@stacks/connect-react';
+import { connect as connectStacksWalletRpc } from '@stacks/connect';
 import { useAccount as useWagmiAccount, useConnect as useWagmiConnect, useDisconnect as useWagmiDisconnect } from 'wagmi';
 import { injected, walletConnect } from 'wagmi/connectors';
 import type { WalletState, ChainType, WalletInfo } from '@/types';
+import { APP_CONFIG } from '@/config';
 
 interface WalletContextType {
   wallets: WalletState;
@@ -21,10 +22,10 @@ interface WalletContextType {
 }
 
 const WalletContext = createContext<WalletContextType | undefined>(undefined);
+const STACKS_ADDRESS_KEY = 'relayfall.stacksAddress';
 
 export function WalletProvider({ children }: { children: React.ReactNode }) {
   // Stacks wallet state
-  const { openAuthRequest } = useStacksConnect();
   const [stacksWallet, setStacksWallet] = useState<WalletInfo | null>(null);
 
   // Ethereum wallet state (via Wagmi)
@@ -56,29 +57,60 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     }
   }, [ethConnected, ethAddress]);
 
+  // Restore cached Stacks address (avoid prompting on refresh)
+  useEffect(() => {
+    try {
+      const cached = localStorage.getItem(STACKS_ADDRESS_KEY);
+      if (cached) {
+        setStacksWallet({
+          address: cached,
+          chain: 'stacks',
+          isConnected: true,
+        });
+      }
+    } catch (error) {
+      console.warn('Unable to read cached Stacks address:', error);
+    }
+  }, []);
+
   /**
    * Connect Stacks wallet (Hiro, Leather, Xverse)
    */
   const connectStacks = useCallback(async () => {
     try {
-      openAuthRequest({
-        onFinish: (payload) => {
-          const walletData: WalletInfo = {
-            address: payload.stxAddress,
-            chain: 'stacks',
-            isConnected: true,
-          };
-          setStacksWallet(walletData);
-        },
-        onCancel: () => {
-          console.log('Stacks wallet connection cancelled');
-        },
+      if (stacksWallet?.isConnected) return;
+      const result = await connectStacksWalletRpc({
+        forceWalletSelect: true,
+        persistWalletSelect: true,
+        enableLocalStorage: true,
       });
+
+      const preferredPrefix = APP_CONFIG.network === 'mainnet' ? 'S' : 'T';
+      const stxEntry =
+        result.addresses.find((entry) => entry.symbol === 'STX' && entry.address.startsWith(preferredPrefix)) ||
+        result.addresses.find((entry) => entry.symbol === 'STX') ||
+        result.addresses.find((entry) => entry.address.startsWith('S'));
+
+      if (!stxEntry?.address) {
+        throw new Error('No STX address returned from wallet');
+      }
+
+      const walletData: WalletInfo = {
+        address: stxEntry.address,
+        chain: 'stacks',
+        isConnected: true,
+      };
+      setStacksWallet(walletData);
+      try {
+        localStorage.setItem(STACKS_ADDRESS_KEY, stxEntry.address);
+      } catch (error) {
+        console.warn('Unable to cache Stacks address:', error);
+      }
     } catch (error) {
       console.error('Error connecting Stacks wallet:', error);
       throw error;
     }
-  }, [openAuthRequest]);
+  }, [stacksWallet?.isConnected]);
 
   /**
    * Connect Ethereum wallet (MetaMask, WalletConnect, etc.)
@@ -133,6 +165,11 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       switch (chain) {
         case 'stacks':
           setStacksWallet(null);
+          try {
+            localStorage.removeItem(STACKS_ADDRESS_KEY);
+          } catch (error) {
+            console.warn('Unable to clear cached Stacks address:', error);
+          }
           break;
         case 'ethereum':
           await wagmiDisconnect();

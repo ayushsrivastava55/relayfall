@@ -5,7 +5,13 @@
 
 import type { AppConfig, ChainConfig, CollateralAsset } from '@/types';
 
-const NETWORK = import.meta.env.VITE_NETWORK || 'testnet';
+const NETWORK = (import.meta.env.VITE_NETWORK || 'devnet') as 'mainnet' | 'testnet' | 'devnet';
+
+const STACKS_API_URL = NETWORK === 'mainnet'
+  ? 'https://api.hiro.so'
+  : NETWORK === 'testnet'
+    ? 'https://api.testnet.hiro.so'
+    : 'http://localhost:3999';
 
 // ============ Network Configurations ============
 
@@ -15,12 +21,12 @@ export const CHAIN_CONFIGS: Record<string, ChainConfig> = {
     name: 'Stacks',
     network: NETWORK,
     chainId: NETWORK === 'mainnet' ? 1 : 2147483648,
-    rpcUrl: NETWORK === 'mainnet'
-      ? 'https://api.hiro.so'
-      : 'https://api.testnet.hiro.so',
+    rpcUrl: STACKS_API_URL,
     explorerUrl: NETWORK === 'mainnet'
       ? 'https://explorer.stacks.co'
-      : 'https://explorer.stacks.co/txid',
+      : NETWORK === 'testnet'
+        ? 'https://explorer.stacks.co/txid'
+        : 'http://localhost:8000',
     nativeCurrency: {
       name: 'Stacks',
       symbol: 'STX',
@@ -78,37 +84,112 @@ export const CHAIN_CONFIGS: Record<string, ChainConfig> = {
 
 // ============ Contract Addresses ============
 
-// Testnet addresses (replace with actual deployed addresses)
-const TESTNET_CONTRACTS = {
+// ============ Official USDCx Contract Addresses ============
+// From: https://docs.stacks.co/learn/bridging/usdcx/contracts
+
+// Mainnet addresses (Official Circle USDCx)
+const MAINNET_CONTRACTS = {
   vaultManager: {
-    address: 'ST1F1M4YP67NV360FBYR28V7C599AC46F8C4635SH', // Replace with actual
-    contractName: 'vault-manager',
-    chain: 'stacks',
+    address: 'SP120SBRBQJ00MCWS7TM5R8WJNTTKD5K0HFRC2CNE', // TODO: Deploy lending pool to mainnet
+    contractName: 'relayfall-lending-pool-v1',
+    chain: 'stacks' as const,
   },
   lendingPool: {
-    address: 'ST1F1M4YP67NV360FBYR28V7C599AC46F8C4635SH', // Replace with actual
-    contractName: 'lending-pool',
-    chain: 'stacks',
+    address: 'SP120SBRBQJ00MCWS7TM5R8WJNTTKD5K0HFRC2CNE', // TODO: Deploy lending pool to mainnet
+    contractName: 'relayfall-lending-pool-v1',
+    chain: 'stacks' as const,
   },
+  // Official Circle USDCx on Stacks Mainnet
   usdcxToken: {
-    address: 'ST1F1M4YP67NV360FBYR28V7C599AC46F8C4635SH', // Replace with actual
-    contractName: 'usdcx-token',
-    chain: 'stacks',
+    address: 'SP120SBRBQJ00MCWS7TM5R8WJNTTKD5K0HFRC2CNE',
+    contractName: 'usdcx',
+    chain: 'stacks' as const,
+    tokenName: 'usdcx-token',
   },
-  // Ethereum collateral contracts
-  ethCollateral: {
-    address: NETWORK === 'mainnet'
-      ? '0x...' // Replace with actual mainnet address
-      : '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238', // USDC on Sepolia
+  // Ethereum USDC (mainnet)
+  ethUsdc: {
+    address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+    chain: 'ethereum',
+  },
+  // Circle xReserve on Ethereum Mainnet
+  xReserve: {
+    address: '0x8888888199b2Df864bf678259607d6D5EBb4e3Ce',
+    chain: 'ethereum',
+  },
+  // Stacks Domain ID for xReserve
+  stacksDomainId: 10003,
+};
+
+// Testnet addresses (Official Circle USDCx on Testnet)
+const TESTNET_CONTRACTS = {
+  vaultManager: {
+    address: 'ST1Q45DJT4SQF2Q7TPGQS3Q52GBM495QRR4AJYGB5',
+    contractName: 'lending-pool-v4',
+    chain: 'stacks' as const,
+  },
+  lendingPool: {
+    address: 'ST1Q45DJT4SQF2Q7TPGQS3Q52GBM495QRR4AJYGB5',
+    contractName: 'lending-pool-v4',
+    chain: 'stacks' as const,
+  },
+  // Official Circle USDCx on Stacks Testnet
+  usdcxToken: {
+    address: 'ST1PQHQKV0RJXZFY1DGX8MNSNYVE3VGZJSRTPGZGM',
+    contractName: 'usdcx',
+    chain: 'stacks' as const,
+    tokenName: 'usdcx-token',
+  },
+  // Ethereum USDC on Sepolia
+  ethUsdc: {
+    address: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238',
+    chain: 'ethereum',
+  },
+  // Circle xReserve on Ethereum Sepolia
+  xReserve: {
+    address: '0x008888878f94C0d87defdf0B07f46B93C1934442',
+    chain: 'ethereum',
+  },
+  // Stacks Domain ID for xReserve (same for testnet)
+  stacksDomainId: 10003,
+};
+
+// Devnet addresses (Clarinet devnet - uses custom token for local testing)
+const DEVNET_CONTRACTS = {
+  vaultManager: {
+    address: 'ST1PQHQKV0RJXZFY1DGX8MNSNYVE3VGZJSRTPGZGM',
+    contractName: 'lending-pool-v4',
+    chain: 'stacks' as const,
+  },
+  lendingPool: {
+    address: 'ST1PQHQKV0RJXZFY1DGX8MNSNYVE3VGZJSRTPGZGM',
+    contractName: 'lending-pool-v4',
+    chain: 'stacks' as const,
+  },
+  // Custom USDCx for devnet local testing only
+  usdcxToken: {
+    address: 'ST1PQHQKV0RJXZFY1DGX8MNSNYVE3VGZJSRTPGZGM',
+    contractName: 'usdcx-token-v3',
+    chain: 'stacks' as const,
+    tokenName: 'usdcx',
+  },
+  // Ethereum USDC on Sepolia (for devnet testing)
+  ethUsdc: {
+    address: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238',
     chain: 'ethereum',
   },
   xReserve: {
-    address: NETWORK === 'mainnet'
-      ? '0x...' // Replace with actual
-      : '0x008888878f94C0d87defdf0B07f46B93C1934442', // xReserve on Sepolia
+    address: '0x008888878f94C0d87defdf0B07f46B93C1934442',
     chain: 'ethereum',
   },
+  stacksDomainId: 10003,
 };
+
+// Select contracts based on network
+const STACKS_CONTRACTS = NETWORK === 'mainnet' 
+  ? MAINNET_CONTRACTS 
+  : NETWORK === 'testnet' 
+    ? TESTNET_CONTRACTS 
+    : DEVNET_CONTRACTS;
 
 // ============ Collateral Assets Configuration ============
 
@@ -135,7 +216,7 @@ export const COLLATERAL_ASSETS: CollateralAsset[] = [
     icon: 'Ξ',
     minCollateral: 0.001,
     maxCollateral: 10000,
-    contractAddress: TESTNET_CONTRACTS.ethCollateral.address,
+    contractAddress: STACKS_CONTRACTS.ethUsdc.address,
   },
   {
     symbol: 'SOL',
@@ -166,20 +247,27 @@ export const COLLATERAL_ASSETS: CollateralAsset[] = [
 // ============ Pyth Oracle Configuration ============
 
 const PYTH_PRICE_FEED_IDS = {
-  // Testnet price feed IDs
+  // Testnet price feed IDs (from Pyth Hermes API)
   testnet: {
     BTC: '0xe62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43',
     ETH: '0xff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace',
     SOL: '0xef0d8b6fda2ceba41e15d5453645d959df9d2066f8b59d56d80337df8ea857d1',
-    STX: '0x1db07771eb63330765651a24ed254c6d4a942c9d7a74b9a42770f1fc80d76628',
+    STX: '0xec7a775f46379b5e943c3526b1c8d54cd49749176b0b98e02dde68d1bd335c17',
     USDC: '0xeaa020c61cc479712813461ce153894a96a6c003d9c934c8987f16a96de6c5c5',
   },
-  // Mainnet price feed IDs
+  // Mainnet price feed IDs (from Pyth Hermes API)
   mainnet: {
     BTC: '0xe62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43',
     ETH: '0xff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace',
     SOL: '0xef0d8b6fda2ceba41e15d5453645d959df9d2066f8b59d56d80337df8ea857d1',
-    STX: '0x1db07771eb63330765651a24ed254c6d4a942c9d7a74b9a42770f1fc80d76628',
+    STX: '0xec7a775f46379b5e943c3526b1c8d54cd49749176b0b98e02dde68d1bd335c17',
+    USDC: '0xeaa020c61cc479712813461ce153894a96a6c003d9c934c8987f16a96de6c5c5',
+  },
+  devnet: {
+    BTC: '0xe62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43',
+    ETH: '0xff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace',
+    SOL: '0xef0d8b6fda2ceba41e15d5453645d959df9d2066f8b59d56d80337df8ea857d1',
+    STX: '0xec7a775f46379b5e943c3526b1c8d54cd49749176b0b98e02dde68d1bd335c17',
     USDC: '0xeaa020c61cc479712813461ce153894a96a6c003d9c934c8987f16a96de6c5c5',
   },
 };
@@ -201,15 +289,15 @@ export const APP_CONFIG: AppConfig = {
     commitment: 'confirmed',
   },
   contracts: {
-    vaultManager: TESTNET_CONTRACTS.vaultManager,
-    lendingPool: TESTNET_CONTRACTS.lendingPool,
-    usdcxToken: TESTNET_CONTRACTS.usdcxToken,
+    vaultManager: STACKS_CONTRACTS.vaultManager,
+    lendingPool: STACKS_CONTRACTS.lendingPool,
+    usdcxToken: STACKS_CONTRACTS.usdcxToken,
   },
   oracles: {
     pyth: {
       endpoint: NETWORK === 'mainnet'
-        ? 'https://xc-mainnet.pyth.network' // Or use Hermes for better reliability
-        : 'https://xc-testnet.pyth.network',
+        ? 'https://hermes.pyth.network'
+        : 'https://hermes-beta.pyth.network',
       priceFeedIds: PYTH_PRICE_FEED_IDS[NETWORK],
     },
   },
@@ -268,3 +356,56 @@ export function formatTokenAmount(amount: string | number, decimals: number): st
     maximumFractionDigits: Math.min(decimals, 6),
   }).format(value);
 }
+
+// ============ xReserve Bridge Configuration ============
+
+/**
+ * Get xReserve bridge configuration for current network
+ */
+export function getXReserveConfig() {
+  return {
+    xReserveAddress: STACKS_CONTRACTS.xReserve.address,
+    usdcAddress: STACKS_CONTRACTS.ethUsdc.address,
+    stacksDomainId: STACKS_CONTRACTS.stacksDomainId,
+    network: NETWORK,
+  };
+}
+
+/**
+ * Get official USDCx token configuration
+ */
+export function getUSDCxConfig() {
+  return {
+    address: STACKS_CONTRACTS.usdcxToken.address,
+    contractName: STACKS_CONTRACTS.usdcxToken.contractName,
+    tokenName: STACKS_CONTRACTS.usdcxToken.tokenName,
+    fullContractId: `${STACKS_CONTRACTS.usdcxToken.address}.${STACKS_CONTRACTS.usdcxToken.contractName}`,
+  };
+}
+
+// Export contract configurations for direct access
+export const XRESERVE_CONFIG = {
+  mainnet: {
+    xReserveAddress: '0x8888888199b2Df864bf678259607d6D5EBb4e3Ce' as const,
+    usdcAddress: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48' as const,
+    stacksDomainId: 10003,
+  },
+  testnet: {
+    xReserveAddress: '0x008888878f94C0d87defdf0B07f46B93C1934442' as const,
+    usdcAddress: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238' as const,
+    stacksDomainId: 10003,
+  },
+};
+
+export const USDCX_CONTRACTS = {
+  mainnet: {
+    address: 'SP120SBRBQJ00MCWS7TM5R8WJNTTKD5K0HFRC2CNE',
+    contractName: 'usdcx',
+    tokenName: 'usdcx-token',
+  },
+  testnet: {
+    address: 'ST1PQHQKV0RJXZFY1DGX8MNSNYVE3VGZJSRTPGZGM',
+    contractName: 'usdcx',
+    tokenName: 'usdcx-token',
+  },
+};

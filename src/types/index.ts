@@ -9,7 +9,7 @@ export type ChainType = 'stacks' | 'ethereum' | 'solana' | 'bitcoin';
 export interface ChainConfig {
   type: ChainType;
   name: string;
-  network: 'mainnet' | 'testnet';
+  network: 'mainnet' | 'testnet' | 'devnet';
   chainId?: number;
   rpcUrl: string;
   explorerUrl: string;
@@ -170,6 +170,7 @@ export interface ContractConfig {
 export interface StacksContractConfig extends ContractConfig {
   chain: 'stacks';
   contractName: string;
+  tokenName?: string;
 }
 
 export interface EthereumContractConfig extends ContractConfig {
@@ -228,10 +229,10 @@ export type BlockchainEvent =
 // ============ Configuration Types ============
 
 export interface AppConfig {
-  network: 'mainnet' | 'testnet';
+  network: 'mainnet' | 'testnet' | 'devnet';
   stacks: {
     apiUrl: string;
-    network: 'mainnet' | 'testnet';
+    network: 'mainnet' | 'testnet' | 'devnet';
   };
   ethereum: {
     rpcUrl: string;

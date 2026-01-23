@@ -4,14 +4,88 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ArrowRight, Info, Wallet, TrendingUp } from "lucide-react";
+import { ArrowRight, Info, Wallet, TrendingUp, Loader2 } from "lucide-react";
 import { useState } from "react";
+import { useWalletConnection } from "@/hooks/wallet/useWalletConnection";
+import { useLendingProtocol } from "@/hooks/blockchain/useLendingProtocol";
+import { toast } from "sonner";
+import { useEffect } from "react";
 
 const Supply = () => {
+  const { isConnected, connectStacks, getWallet } = useWalletConnection();
+  const { poolStats, supplyMutation } = useLendingProtocol();
+
   const [supplyAmount, setSupplyAmount] = useState("");
+  const [walletBalance, setWalletBalance] = useState<number | null>(null);
+  const stacksWallet = getWallet('stacks');
+  const stacksAddress = stacksWallet?.address;
+  const stacksConnected = isConnected('stacks');
   const supplyValue = parseFloat(supplyAmount || "0");
-  const estimatedAPY = 3.5;
+  const estimatedAPY = poolStats?.supplyApy || 3.5;
   const yearlyEarnings = supplyValue * (estimatedAPY / 100);
+
+  /**
+   * Execute supply transaction
+   */
+  const handleSupply = async () => {
+    // Validate Stacks wallet connection
+    if (!isConnected('stacks')) {
+      toast.error('Please connect your Stacks wallet to supply USDCx');
+      return;
+    }
+
+    // Validate amount
+    if (!supplyAmount || parseFloat(supplyAmount) <= 0) {
+      toast.error('Please enter a valid amount to supply');
+      return;
+    }
+
+    try {
+      toast.info('Initiating supply transaction...');
+
+      await supplyMutation.mutateAsync(parseFloat(supplyAmount));
+
+      toast.success('Supply transaction submitted successfully!');
+      setSupplyAmount("");
+    } catch (error) {
+      console.error('Error supplying:', error);
+      toast.error(error instanceof Error ? error.message : 'Failed to execute supply transaction');
+    }
+  };
+
+  /**
+   * Set max amount
+   */
+  const setMaxAmount = async () => {
+    if (!stacksAddress) {
+      toast.error('Connect your Stacks wallet first');
+      return;
+    }
+    try {
+      const balance = await (await import('@/blockchain/stacks/StacksService')).stacksService.getUSDCxBalance(stacksAddress);
+      const safeBalance = Number.isFinite(balance) ? balance : 0;
+      setWalletBalance(safeBalance);
+      setSupplyAmount(safeBalance.toFixed(2));
+    } catch (error) {
+      console.error('Error fetching USDCx balance:', error);
+      toast.error('Failed to fetch USDCx balance');
+    }
+  };
+
+  useEffect(() => {
+    if (!stacksConnected || !stacksAddress) {
+      setWalletBalance(null);
+      return;
+    }
+    (async () => {
+      try {
+        const balance = await (await import('@/blockchain/stacks/StacksService')).stacksService.getUSDCxBalance(stacksAddress);
+        setWalletBalance(Number.isFinite(balance) ? balance : 0);
+      } catch (error) {
+        console.error('Error fetching USDCx balance:', error);
+      }
+    })();
+  }, [stacksConnected, stacksAddress]);
 
   return (
     <AppLayout>
@@ -59,11 +133,18 @@ const Supply = () => {
                         </div>
                         <div>
                           <div className="text-sm text-muted-foreground">Total Supplied</div>
-                          <div className="text-xl font-bold">$0.00</div>
+                          <div className="text-xl font-bold">
+                            {poolStats?.totalLiquidity
+                              ? `$${poolStats.totalLiquidity.toLocaleString()}`
+                              : '$0.00'
+                            }
+                          </div>
                         </div>
                         <div>
                           <div className="text-sm text-muted-foreground">Utilization</div>
-                          <div className="text-xl font-bold">0%</div>
+                          <div className="text-xl font-bold">
+                            {poolStats ? `${poolStats.utilizationRate.toFixed(0)}%` : '0%'}
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -73,7 +154,7 @@ const Supply = () => {
                 {/* Amount Input */}
                 <div className="space-y-4">
                   <Label className="text-lg font-semibold">Amount to Supply</Label>
-                  
+
                   <div className="space-y-2">
                     <div className="relative">
                       <Input
@@ -82,6 +163,8 @@ const Supply = () => {
                         value={supplyAmount}
                         onChange={(e) => setSupplyAmount(e.target.value)}
                         className="text-2xl h-16 pr-24 bg-secondary/30 border-border"
+                        min="0"
+                        step="0.01"
                       />
                       <span className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground font-bold">
                         USDCx
@@ -89,7 +172,13 @@ const Supply = () => {
                     </div>
                     <div className="flex justify-between text-sm text-muted-foreground">
                       <span>≈ ${supplyValue.toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
-                      <button className="text-primary hover:underline">Max: 0.00 USDCx</button>
+                      <button
+                        type="button"
+                        onClick={setMaxAmount}
+                        className="text-primary hover:underline"
+                      >
+                        Max: {stacksConnected ? (walletBalance !== null ? (Number.isFinite(walletBalance) ? walletBalance.toFixed(2) : '0.00') : 'Loading...') : 'Connect wallet'}
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -123,10 +212,33 @@ const Supply = () => {
                 )}
 
                 {/* Submit Button */}
-                <Button className="w-full h-14 text-lg" disabled={!supplyAmount}>
-                  <Wallet className="w-5 h-5 mr-2" />
-                  Connect Wallet to Supply
-                </Button>
+                {!stacksConnected ? (
+                  <Button
+                    className="w-full h-14 text-lg"
+                    onClick={connectStacks}
+                  >
+                    <Wallet className="w-5 h-5 mr-2" />
+                    Connect Wallet to Supply
+                  </Button>
+                ) : (
+                  <Button
+                    className="w-full h-14 text-lg"
+                    onClick={handleSupply}
+                    disabled={!supplyAmount || supplyMutation.isPending}
+                  >
+                    {supplyMutation.isPending ? (
+                      <>
+                        <Loader2 className="w-5 h-5 mr-2 animate-spin" />
+                        Processing...
+                      </>
+                    ) : (
+                      <>
+                        <TrendingUp className="w-5 h-5 mr-2" />
+                        Supply USDCx
+                      </>
+                    )}
+                  </Button>
+                )}
               </CardContent>
             </Card>
           </motion.div>
@@ -170,19 +282,33 @@ const Supply = () => {
               <CardContent className="space-y-4">
                 <div className="flex justify-between">
                   <span className="text-sm text-muted-foreground">Total Liquidity</span>
-                  <span className="font-medium">$0.00</span>
+                  <span className="font-medium">
+                    {poolStats?.totalLiquidity
+                      ? `$${poolStats.totalLiquidity.toLocaleString()}`
+                      : '$0.00'
+                    }
+                  </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-sm text-muted-foreground">Total Borrowed</span>
-                  <span className="font-medium">$0.00</span>
+                  <span className="font-medium">
+                    {poolStats?.totalBorrowed
+                      ? `$${poolStats.totalBorrowed.toLocaleString()}`
+                      : '$0.00'
+                    }
+                  </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-sm text-muted-foreground">Utilization Rate</span>
-                  <span className="font-medium">0%</span>
+                  <span className="font-medium">
+                    {poolStats ? `${poolStats.utilizationRate.toFixed(1)}%` : '0%'}
+                  </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-sm text-muted-foreground">Suppliers</span>
-                  <span className="font-medium">0</span>
+                  <span className="font-medium">
+                    {poolStats?.suppliersCount || 0}
+                  </span>
                 </div>
               </CardContent>
             </Card>
@@ -208,6 +334,20 @@ const Supply = () => {
                 </div>
               </CardContent>
             </Card>
+
+            {/* Risk Warning */}
+            <div className="bg-yellow-500/10 border border-yellow-500/30 p-4 text-sm">
+              <div className="flex items-start gap-2">
+                <Info className="w-4 h-4 text-yellow-500 shrink-0 mt-0.5" />
+                <div className="text-yellow-400">
+                  <p className="font-semibold mb-1">Important Note</p>
+                  <p className="text-xs">
+                    Supplying USDCx involves smart contract risk. Only supply what you can afford to lose.
+                    Yield is not guaranteed and may vary based on utilization rate.
+                  </p>
+                </div>
+              </div>
+            </div>
           </motion.div>
         </div>
       </div>

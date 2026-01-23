@@ -1,8 +1,11 @@
 import { motion } from "framer-motion";
 import { Link, useLocation } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { Wallet, LayoutDashboard, ArrowDownToLine, ArrowUpFromLine, BarChart3, Menu, X } from "lucide-react";
+import { Wallet, LayoutDashboard, ArrowDownToLine, ArrowUpFromLine, BarChart3, Menu, X, LogOut, ArrowRightLeft } from "lucide-react";
 import { useState } from "react";
+import { useWalletConnection } from "@/hooks/wallet/useWalletConnection";
+import { useAccount, useConnect, useDisconnect } from "wagmi";
+import { injected } from "wagmi/connectors";
 
 interface AppLayoutProps {
   children: React.ReactNode;
@@ -10,6 +13,7 @@ interface AppLayoutProps {
 
 const navItems = [
   { path: "/app", label: "Dashboard", icon: LayoutDashboard },
+  { path: "/app/bridge", label: "Bridge", icon: ArrowRightLeft },
   { path: "/app/borrow", label: "Borrow", icon: ArrowDownToLine },
   { path: "/app/supply", label: "Supply", icon: ArrowUpFromLine },
   { path: "/app/markets", label: "Markets", icon: BarChart3 },
@@ -18,6 +22,22 @@ const navItems = [
 export const AppLayout = ({ children }: AppLayoutProps) => {
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const { isConnected, connectStacks, disconnectWallet, getWalletAddress } = useWalletConnection();
+  const stacksConnected = isConnected('stacks');
+  const stacksLabel = stacksConnected ? getWalletAddress('stacks') : 'Connect Stacks';
+  
+  // Ethereum wallet connection
+  const { address: ethAddress, isConnected: isEthConnected } = useAccount();
+  const { connect } = useConnect();
+  const { disconnect } = useDisconnect();
+  
+  const handleEthConnect = () => {
+    connect({ connector: injected() });
+  };
+  
+  const ethLabel = isEthConnected && ethAddress 
+    ? `${ethAddress.slice(0, 6)}...${ethAddress.slice(-4)}`
+    : 'Connect MetaMask';
 
   return (
     <div className="min-h-screen bg-background">
@@ -53,11 +73,29 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
           </nav>
 
           {/* Wallet Connection */}
-          <div className="flex items-center gap-4">
-            <Button variant="outline" size="sm" className="hidden md:flex items-center gap-2">
-              <Wallet className="w-4 h-4" />
-              Connect Wallet
+          <div className="flex items-center gap-2">
+            {/* Ethereum Wallet */}
+            <Button
+              variant="outline"
+              size="sm"
+              className="hidden md:flex items-center gap-2"
+              onClick={isEthConnected ? () => disconnect() : handleEthConnect}
+            >
+              {isEthConnected ? <LogOut className="w-4 h-4" /> : <Wallet className="w-4 h-4" />}
+              <span className="text-xs">{ethLabel}</span>
             </Button>
+            
+            {/* Stacks Wallet */}
+            <Button
+              variant="outline"
+              size="sm"
+              className="hidden md:flex items-center gap-2"
+              onClick={stacksConnected ? () => disconnectWallet('stacks') : connectStacks}
+            >
+              {stacksConnected ? <LogOut className="w-4 h-4" /> : <Wallet className="w-4 h-4" />}
+              <span className="text-xs">{stacksLabel}</span>
+            </Button>
+            
             <button
               className="md:hidden p-2"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
@@ -90,10 +128,24 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
                   {item.label}
                 </Link>
               ))}
-              <Button variant="outline" className="mt-4 flex items-center gap-2">
-                <Wallet className="w-4 h-4" />
-                Connect Wallet
-              </Button>
+              <div className="mt-4 space-y-2">
+                <Button
+                  variant="outline"
+                  className="w-full flex items-center gap-2"
+                  onClick={isEthConnected ? () => disconnect() : handleEthConnect}
+                >
+                  {isEthConnected ? <LogOut className="w-4 h-4" /> : <Wallet className="w-4 h-4" />}
+                  {ethLabel}
+                </Button>
+                <Button
+                  variant="outline"
+                  className="w-full flex items-center gap-2"
+                  onClick={stacksConnected ? () => disconnectWallet('stacks') : connectStacks}
+                >
+                  {stacksConnected ? <LogOut className="w-4 h-4" /> : <Wallet className="w-4 h-4" />}
+                  {stacksLabel}
+                </Button>
+              </div>
             </nav>
           </motion.div>
         )}

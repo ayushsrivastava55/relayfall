@@ -4,8 +4,19 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { ArrowDownToLine, ArrowUpFromLine, TrendingUp, Shield, Wallet, ExternalLink } from "lucide-react";
 import { Link } from "react-router-dom";
+import { useLendingProtocol } from "@/hooks/blockchain/useLendingProtocol";
+import { useWalletConnection } from "@/hooks/wallet/useWalletConnection";
 
 const Dashboard = () => {
+  const { poolStats, userPositions } = useLendingProtocol();
+  const { isConnected, connectStacks } = useWalletConnection();
+
+  const totalValueLocked = poolStats?.totalLiquidity ?? 0;
+  const userSupply = userPositions?.totalSupplied ?? 0;
+  const userBorrow = userPositions?.totalBorrowed ?? 0;
+  const netApy = userPositions?.netApy ?? 0;
+  const supplyApy = poolStats?.supplyApy ?? 0;
+  const borrowApr = poolStats?.borrowApr ?? 0;
   return (
     <AppLayout>
       <div className="container mx-auto px-6 py-12">
@@ -24,10 +35,10 @@ const Dashboard = () => {
         {/* Quick Stats */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-12">
           {[
-            { label: "Total Value Locked", value: "$0.00", icon: Shield, change: "+0%" },
-            { label: "Your Supply", value: "$0.00", icon: ArrowUpFromLine, change: "+0%" },
-            { label: "Your Borrow", value: "$0.00", icon: ArrowDownToLine, change: "0%" },
-            { label: "Net APY", value: "0.00%", icon: TrendingUp, change: "" },
+            { label: "Total Value Locked", value: `$${totalValueLocked.toLocaleString(undefined, { maximumFractionDigits: 2 })}`, icon: Shield, change: "+0%" },
+            { label: "Your Supply", value: `$${userSupply.toLocaleString(undefined, { maximumFractionDigits: 2 })}`, icon: ArrowUpFromLine, change: "+0%" },
+            { label: "Your Borrow", value: `$${userBorrow.toLocaleString(undefined, { maximumFractionDigits: 2 })}`, icon: ArrowDownToLine, change: "0%" },
+            { label: "Net APY", value: `${netApy.toFixed(2)}%`, icon: TrendingUp, change: "" },
           ].map((stat, index) => (
             <motion.div
               key={stat.label}
@@ -77,11 +88,11 @@ const Dashboard = () => {
                 <div className="bg-secondary/50 p-4 border border-border">
                   <div className="flex justify-between items-center mb-2">
                     <span className="text-sm text-muted-foreground">Current Supply APY</span>
-                    <span className="text-lg font-bold text-primary">0.00%</span>
+                    <span className="text-lg font-bold text-primary">{supplyApy.toFixed(2)}%</span>
                   </div>
                   <div className="flex justify-between items-center">
                     <span className="text-sm text-muted-foreground">Total Supplied</span>
-                    <span className="text-lg font-bold">$0.00</span>
+                    <span className="text-lg font-bold">${totalValueLocked.toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
                   </div>
                 </div>
                 <Link to="/app/supply">
@@ -116,11 +127,11 @@ const Dashboard = () => {
                 <div className="bg-secondary/50 p-4 border border-border">
                   <div className="flex justify-between items-center mb-2">
                     <span className="text-sm text-muted-foreground">Current Borrow APR</span>
-                    <span className="text-lg font-bold text-primary">0.00%</span>
+                    <span className="text-lg font-bold text-primary">{borrowApr.toFixed(2)}%</span>
                   </div>
                   <div className="flex justify-between items-center">
                     <span className="text-sm text-muted-foreground">Available to Borrow</span>
-                    <span className="text-lg font-bold">$0.00</span>
+                    <span className="text-lg font-bold">${Math.max(totalValueLocked - (poolStats?.totalBorrowed ?? 0), 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
                   </div>
                 </div>
                 <Link to="/app/borrow">
@@ -145,17 +156,34 @@ const Dashboard = () => {
               <CardTitle>Your Positions</CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="flex flex-col items-center justify-center py-16 text-center">
-                <Wallet className="w-16 h-16 text-muted-foreground/30 mb-4" />
-                <h3 className="text-xl font-semibold mb-2">Connect Your Wallet</h3>
-                <p className="text-muted-foreground mb-6 max-w-md">
-                  Connect your Stacks wallet to view and manage your lending positions
-                </p>
-                <Button variant="outline">
-                  <Wallet className="w-4 h-4 mr-2" />
-                  Connect Wallet
-                </Button>
-              </div>
+              {!isConnected('stacks') ? (
+                <div className="flex flex-col items-center justify-center py-16 text-center">
+                  <Wallet className="w-16 h-16 text-muted-foreground/30 mb-4" />
+                  <h3 className="text-xl font-semibold mb-2">Connect Your Wallet</h3>
+                  <p className="text-muted-foreground mb-6 max-w-md">
+                    Connect your Stacks wallet to view and manage your lending positions
+                  </p>
+                  <Button variant="outline" onClick={connectStacks}>
+                    <Wallet className="w-4 h-4 mr-2" />
+                    Connect Wallet
+                  </Button>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between border-b border-border pb-3">
+                    <span className="text-sm text-muted-foreground">Supply Position</span>
+                    <span className="text-sm font-medium">${userSupply.toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
+                  </div>
+                  <div className="flex items-center justify-between border-b border-border pb-3">
+                    <span className="text-sm text-muted-foreground">Borrow Position</span>
+                    <span className="text-sm font-medium">${userBorrow.toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm text-muted-foreground">Net APY</span>
+                    <span className="text-sm font-medium">{netApy.toFixed(2)}%</span>
+                  </div>
+                </div>
+              )}
             </CardContent>
           </Card>
         </motion.div>

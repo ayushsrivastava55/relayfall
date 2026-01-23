@@ -4,15 +4,14 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { ArrowDownToLine, ArrowUpFromLine, TrendingUp, Info } from "lucide-react";
 import { Link } from "react-router-dom";
-
-const collateralMarkets = [
-  { symbol: "BTC", name: "Bitcoin", chain: "Bitcoin", ltv: 75, price: 97500, totalDeposited: "$0", icon: "₿" },
-  { symbol: "ETH", name: "Ethereum", chain: "Ethereum", ltv: 80, price: 3200, totalDeposited: "$0", icon: "Ξ" },
-  { symbol: "SOL", name: "Solana", chain: "Solana", ltv: 70, price: 185, totalDeposited: "$0", icon: "◎" },
-  { symbol: "STX", name: "Stacks", chain: "Stacks", ltv: 65, price: 1.85, totalDeposited: "$0", icon: "Ⓢ" },
-];
+import { useLendingProtocol } from "@/hooks/blockchain/useLendingProtocol";
 
 const Markets = () => {
+  const { poolStats, collateralAssets } = useLendingProtocol();
+  const totalLiquidity = poolStats?.totalLiquidity ?? 0;
+  const totalBorrowed = poolStats?.totalBorrowed ?? 0;
+  const utilization = poolStats?.utilizationRate ?? 0;
+  const supplyApy = poolStats?.supplyApy ?? 0;
   return (
     <AppLayout>
       <div className="container mx-auto px-6 py-12">
@@ -66,13 +65,13 @@ const Markets = () => {
                       </div>
                     </td>
                     <td className="p-4 text-right">
-                      <div className="font-bold">$0.00</div>
+                      <div className="font-bold">${totalLiquidity.toLocaleString(undefined, { maximumFractionDigits: 2 })}</div>
                     </td>
                     <td className="p-4 text-right">
-                      <div className="font-bold text-primary">3.50%</div>
+                      <div className="font-bold text-primary">{supplyApy.toFixed(2)}%</div>
                     </td>
                     <td className="p-4 text-right">
-                      <div className="font-medium">0%</div>
+                      <div className="font-medium">{utilization.toFixed(0)}%</div>
                     </td>
                     <td className="p-4 text-right">
                       <Link to="/app/supply">
@@ -116,7 +115,7 @@ const Markets = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {collateralMarkets.map((market, index) => (
+                  {collateralAssets.map((market, index) => (
                     <motion.tr
                       key={market.symbol}
                       initial={{ opacity: 0, y: 10 }}
@@ -142,7 +141,7 @@ const Markets = () => {
                         <div className="font-bold text-primary">{market.ltv}%</div>
                       </td>
                       <td className="p-4 text-right">
-                        <div className="font-medium">{market.totalDeposited}</div>
+                        <div className="font-medium">$0.00</div>
                       </td>
                       <td className="p-4 text-right">
                         <span className="px-2 py-1 bg-secondary text-sm">{market.chain}</span>
@@ -168,8 +167,8 @@ const Markets = () => {
           className="mt-12 grid grid-cols-1 md:grid-cols-4 gap-6"
         >
           {[
-            { label: "Total Value Locked", value: "$0.00", icon: TrendingUp },
-            { label: "Total Borrowed", value: "$0.00", icon: ArrowDownToLine },
+            { label: "Total Value Locked", value: `$${totalLiquidity.toLocaleString(undefined, { maximumFractionDigits: 2 })}`, icon: TrendingUp },
+            { label: "Total Borrowed", value: `$${totalBorrowed.toLocaleString(undefined, { maximumFractionDigits: 2 })}`, icon: ArrowDownToLine },
             { label: "Total Suppliers", value: "0", icon: ArrowUpFromLine },
             { label: "Supported Chains", value: "4", icon: Info },
           ].map((stat) => (

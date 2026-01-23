@@ -16,8 +16,6 @@ import type {
 import { COLLATERAL_ASSETS, APP_CONFIG } from '@/config';
 import { priceOracleService } from '@/blockchain/services/PriceOracleService';
 import { stacksService } from '@/blockchain/stacks/StacksService';
-import { ethereumService } from '@/blockchain/ethereum/EthereumService';
-import { solanaService } from '@/blockchain/solana/SolanaService';
 import { useWallets } from '@/store/WalletContext';
 
 export function useLendingProtocol() {
@@ -52,13 +50,19 @@ export function useLendingProtocol() {
   const { data: poolStats } = useQuery<LendingPoolStats>({
     queryKey: ['poolStats'],
     queryFn: async () => {
-      // This would fetch from the smart contract or API
+      const stats = await stacksService.getPoolStats();
+      const toNumber = (value: unknown, divisor = 1) => {
+        if (typeof value === 'bigint') return Number(value) / divisor;
+        if (typeof value === 'number') return Number.isFinite(value) ? value / divisor : 0;
+        if (typeof value === 'string') return Number(value) / divisor;
+        return 0;
+      };
       return {
-        totalLiquidity: 0,
-        totalBorrowed: 0,
-        utilizationRate: 0,
-        supplyApy: 3.5,
-        borrowApr: 5.0,
+        totalLiquidity: toNumber(stats.totalSupplied, 1_000_000),
+        totalBorrowed: toNumber(stats.totalBorrowed, 1_000_000),
+        utilizationRate: toNumber(stats.utilizationBps, 100),
+        supplyApy: toNumber(stats.supplyApyBps, 100),
+        borrowApr: toNumber(stats.borrowAprBps, 100),
         suppliersCount: 0,
         borrowersCount: 0,
       };
@@ -82,11 +86,18 @@ export function useLendingProtocol() {
       }
 
       const positions = await stacksService.getUserPositions(wallets.stacks!);
+      const totalSupplied = positions.supply.reduce((sum, p) => sum + p.supplyValueUsd, 0);
+      const totalBorrowed = positions.collateral.reduce((sum, p) => sum + p.borrowValueUsd, 0);
+      const supplyApy = poolStats?.supplyApy ?? 0;
+      const borrowApr = poolStats?.borrowApr ?? 0;
+      const netApy = totalSupplied + totalBorrowed > 0
+        ? ((totalSupplied * supplyApy) - (totalBorrowed * borrowApr)) / (totalSupplied + totalBorrowed)
+        : 0;
       return {
         ...positions,
-        totalSupplied: positions.supply.reduce((sum, p) => sum + p.supplyValueUsd, 0),
-        totalBorrowed: positions.collateral.reduce((sum, p) => sum + p.borrowValueUsd, 0),
-        netApy: 0, // Calculate based on positions
+        totalSupplied,
+        totalBorrowed,
+        netApy,
       };
     },
     enabled: isConnected('stacks'),
@@ -135,52 +146,12 @@ export function useLendingProtocol() {
 
       let tx: BlockchainTransaction;
 
-      if (collateralAsset.chain === 'stacks') {
-        // Native Stacks collateral
-        tx = await stacksService.borrowUSDCx(
-          wallets.stacks!,
-          collateralAsset,
-          collateralAmount,
-          borrowAmount
-        );
-      } else if (collateralAsset.chain === 'ethereum') {
-        // Ethereum cross-chain collateral
-        if (!isConnected('ethereum')) {
-          throw new Error('Ethereum wallet not connected');
-        }
-
-        const stacksRecipient = wallets.stacks!.address;
-
-        if (collateralAsset.symbol === 'ETH') {
-          tx = await ethereumService.depositETHCollateral(
-            wallets.ethereum!,
-            collateralAmount,
-            stacksRecipient
-          );
-        } else {
-          tx = await ethereumService.depositTokenCollateral(
-            wallets.ethereum!,
-            wallets.ethereum!.address as any, // Would be actual token address
-            collateralAmount,
-            stacksRecipient
-          );
-        }
-      } else if (collateralAsset.chain === 'solana') {
-        // Solana cross-chain collateral
-        if (!isConnected('solana')) {
-          throw new Error('Solana wallet not connected');
-        }
-
-        const stacksRecipient = wallets.stacks!.address;
-
-        tx = await solanaService.depositSOLCollateral(
-          wallets.solana!,
-          collateralAmount,
-          stacksRecipient
-        );
-      } else {
-        throw new Error(`Unsupported collateral chain: ${collateralAsset.chain}`);
-      }
+      tx = await stacksService.borrowUSDCx(
+        wallets.stacks!,
+        collateralAsset,
+        collateralAmount,
+        borrowAmount
+      );
 
       setPendingTransactions(prev => [...prev, tx]);
       return tx;
@@ -194,7 +165,6 @@ export function useLendingProtocol() {
   // Repay USDCx
   const repayMutation = useMutation({
     mutationFn: async (params: {
-      positionId: string;
       amount: number;
     }) => {
       if (!isConnected('stacks')) {
@@ -203,7 +173,6 @@ export function useLendingProtocol() {
 
       const tx = await stacksService.repayUSDCx(
         wallets.stacks!,
-        params.positionId,
         params.amount
       );
       setPendingTransactions(prev => [...prev, tx]);
@@ -255,7 +224,7 @@ export function useLendingProtocol() {
    * Get health factor status
    */
   const getHealthFactorStatus = useCallback((healthFactor: number) => {
-    if (healthFactor === 0) return 'neutral';
+    if (healthFactor === Infinity || healthFactor === 0) return 'safe'; // No debt = safe
     if (healthFactor >= 2) return 'safe';
     if (healthFactor >= 1.5) return 'warning';
     return 'danger';

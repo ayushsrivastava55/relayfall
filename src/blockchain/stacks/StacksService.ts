@@ -3,23 +3,29 @@
  * Handles all Stacks-specific blockchain interactions
  */
 
-import { openSTXTransfer, makeSTXTokenTransfer, makeContractCall } from '@stacks/transactions';
-import { StacksMainnet, StacksTestnet } from '@stacks/network';
+import type { ClarityValue } from '@stacks/transactions';
+import {
+  fetchCallReadOnlyFunction,
+  contractPrincipalCV,
+  Pc,
+  PostConditionMode,
+  standardPrincipalCV,
+  stringAsciiCV,
+  uintCV,
+} from '@stacks/transactions';
+import { openContractCall } from '@stacks/connect';
 import type { WalletInfo, BlockchainTransaction, CollateralAsset, CollateralPosition, SupplyPosition } from '@/types';
-import { APP_CONFIG } from '@/config';
+import { APP_CONFIG, COLLATERAL_ASSETS } from '@/config';
+import { decodeReadOnlyResult, getStacksNetwork, padSymbol } from './clarity';
 
 export class StacksService {
-  private network: StacksMainnet | StacksTestnet;
-
-  constructor() {
-    this.network = APP_CONFIG.network === 'mainnet' ? new StacksMainnet() : new StacksTestnet();
+  private getUsdcxContractId() {
+    const { address, contractName } = APP_CONFIG.contracts.usdcxToken;
+    return `${address}.${contractName}`;
   }
 
-  /**
-   * Get current network
-   */
-  getNetwork() {
-    return this.network;
+  private getUsdcxTokenName() {
+    return APP_CONFIG.contracts.usdcxToken.tokenName || 'usdcx';
   }
 
   /**
@@ -46,29 +52,44 @@ export class StacksService {
    * Get USDCx balance for an address
    */
   async getUSDCxBalance(address: string): Promise<number> {
+    const ftId = `${APP_CONFIG.contracts.usdcxToken.address}.${APP_CONFIG.contracts.usdcxToken.contractName}::${APP_CONFIG.contracts.usdcxToken.tokenName || 'usdcx'}`;
+    const balanceUrl = `${APP_CONFIG.stacks.apiUrl}/extended/v1/address/${address}/balances`;
     try {
-      const contractAddress = APP_CONFIG.contracts.usdcxToken.address;
-      const contractName = APP_CONFIG.contracts.usdcxToken.contractName;
-      const url = `${APP_CONFIG.stacks.apiUrl}/v2/contracts/${contractAddress}/${contractName}/read-only/${contractName}::get-balance`;
-
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sender: address,
-          arguments: [`0x${this.addressToVersionedBytes(address)}`],
-        }),
+      const result = await fetchCallReadOnlyFunction({
+        contractAddress: APP_CONFIG.contracts.usdcxToken.address,
+        contractName: APP_CONFIG.contracts.usdcxToken.contractName,
+        functionName: 'get-balance',
+        functionArgs: [standardPrincipalCV(address)],
+        network: getStacksNetwork(),
+        senderAddress: address,
       });
 
-      const data = await response.json();
-      if (data && data.result) {
-        // USDCx has 6 decimals
-        return parseInt(data.result.slice(2), 16) / 1_000_000;
+      const balance = decodeReadOnlyResult(result) as bigint;
+      const parsed = Number(balance) / 1_000_000;
+      if (Number.isFinite(parsed) && parsed > 0) {
+        return parsed;
       }
-      return 0;
+
+      // Fallback to balances endpoint if read-only returns 0
+      const balanceResponse = await fetch(balanceUrl);
+      if (!balanceResponse.ok) return parsed || 0;
+      const balanceData = await balanceResponse.json();
+      const ftEntry = balanceData?.fungible_tokens?.[ftId];
+      const raw = ftEntry?.balance ? Number(ftEntry.balance) : 0;
+      return Number.isFinite(raw) ? raw / 1_000_000 : parsed || 0;
     } catch (error) {
-      console.error('Error fetching USDCx balance:', error);
-      return 0;
+      console.warn('Read-only balance failed, falling back to balances endpoint:', error);
+      try {
+        const balanceResponse = await fetch(balanceUrl);
+        if (!balanceResponse.ok) return 0;
+        const balanceData = await balanceResponse.json();
+        const ftEntry = balanceData?.fungible_tokens?.[ftId];
+        const raw = ftEntry?.balance ? Number(ftEntry.balance) : 0;
+        return Number.isFinite(raw) ? raw / 1_000_000 : 0;
+      } catch (fallbackError) {
+        console.error('Error fetching USDCx balance:', fallbackError);
+        return 0;
+      }
     }
   }
 
@@ -81,22 +102,27 @@ export class StacksService {
   ): Promise<BlockchainTransaction> {
     try {
       const amountMicroUSDCx = Math.floor(amount * 1_000_000); // USDCx has 6 decimals
+      const usdcxContractId = this.getUsdcxContractId();
+      const usdcxTokenName = this.getUsdcxTokenName();
+      const postConditions = [
+        Pc.principal(wallet.address)
+          .willSendEq(BigInt(amountMicroUSDCx))
+          .ft(usdcxContractId, usdcxTokenName),
+      ];
 
-      const tx = await makeContractCall({
-        contractAddress: APP_CONFIG.contracts.usdcxToken.address,
-        contractName: APP_CONFIG.contracts.usdcxToken.contractName,
-        functionName: 'transfer',
+      const txId = await this.openContractCall({
+        contractAddress: APP_CONFIG.contracts.lendingPool.address,
+        contractName: APP_CONFIG.contracts.lendingPool.contractName,
+        functionName: 'supply-usdcx',
         functionArgs: [
-          // Recipient (lending pool contract)
-          this.stringToCV(APP_CONFIG.contracts.lendingPool.address),
-          // Amount (in micro-USDCx)
-          this.uintToCV(amountMicroUSDCx),
-          // Memo (empty)
-          this.noneToCV(),
+          uintCV(BigInt(amountMicroUSDCx)),
+          contractPrincipalCV(
+            APP_CONFIG.contracts.usdcxToken.address,
+            APP_CONFIG.contracts.usdcxToken.contractName
+          ),
         ],
-        sender: wallet.address,
-        network: this.network,
-        postConditions: [], // Add post conditions for security
+        postConditions,
+        stxAddress: wallet.address,
       });
 
       const transaction: BlockchainTransaction = {
@@ -106,6 +132,7 @@ export class StacksService {
         from: wallet.address,
         to: APP_CONFIG.contracts.lendingPool.address,
         amount: amount.toString(),
+        txHash: txId,
         status: 'pending',
         timestamp: Date.now(),
       };
@@ -127,23 +154,33 @@ export class StacksService {
     borrowAmount: number
   ): Promise<BlockchainTransaction> {
     try {
+      const symbol = padSymbol(collateralAsset.symbol);
       const borrowMicroUSDCx = Math.floor(borrowAmount * 1_000_000);
+      const collateralWhole = Math.floor(collateralAmount);
+      const usdcxContractId = this.getUsdcxContractId();
+      const usdcxTokenName = this.getUsdcxTokenName();
+      const lendingPoolContractId = `${APP_CONFIG.contracts.lendingPool.address}.${APP_CONFIG.contracts.lendingPool.contractName}`;
+      const postConditions = [
+        Pc.principal(lendingPoolContractId)
+          .willSendEq(BigInt(borrowMicroUSDCx))
+          .ft(usdcxContractId, usdcxTokenName),
+      ];
 
-      const tx = await makeContractCall({
-        contractAddress: APP_CONFIG.contracts.vaultManager.address,
-        contractName: APP_CONFIG.contracts.vaultManager.contractName,
-        functionName: 'borrow',
+      const txId = await this.openContractCall({
+        contractAddress: APP_CONFIG.contracts.lendingPool.address,
+        contractName: APP_CONFIG.contracts.lendingPool.contractName,
+        functionName: 'borrow-usdcx',
         functionArgs: [
-          // Collateral asset
-          this.stringToCV(collateralAsset.symbol),
-          // Collateral amount
-          this.uintToCV(collateralAmount),
-          // Borrow amount
-          this.uintToCV(borrowMicroUSDCx),
+          uintCV(BigInt(collateralWhole)),
+          stringAsciiCV(symbol),
+          uintCV(BigInt(borrowMicroUSDCx)),
+          contractPrincipalCV(
+            APP_CONFIG.contracts.usdcxToken.address,
+            APP_CONFIG.contracts.usdcxToken.contractName
+          ),
         ],
-        sender: wallet.address,
-        network: this.network,
-        postConditions: [],
+        postConditions,
+        stxAddress: wallet.address,
       });
 
       const transaction: BlockchainTransaction = {
@@ -151,8 +188,9 @@ export class StacksService {
         type: 'borrow_usdcx',
         chain: 'stacks',
         from: wallet.address,
-        to: APP_CONFIG.contracts.vaultManager.address,
+        to: APP_CONFIG.contracts.lendingPool.address,
         amount: borrowAmount.toString(),
+        txHash: txId,
         status: 'pending',
         timestamp: Date.now(),
         metadata: {
@@ -173,25 +211,31 @@ export class StacksService {
    */
   async repayUSDCx(
     wallet: WalletInfo,
-    positionId: string,
     amount: number
   ): Promise<BlockchainTransaction> {
     try {
       const amountMicroUSDCx = Math.floor(amount * 1_000_000);
+      const usdcxContractId = this.getUsdcxContractId();
+      const usdcxTokenName = this.getUsdcxTokenName();
+      const postConditions = [
+        Pc.principal(wallet.address)
+          .willSendEq(BigInt(amountMicroUSDCx))
+          .ft(usdcxContractId, usdcxTokenName),
+      ];
 
-      const tx = await makeContractCall({
-        contractAddress: APP_CONFIG.contracts.vaultManager.address,
-        contractName: APP_CONFIG.contracts.vaultManager.contractName,
-        functionName: 'repay',
+      const txId = await this.openContractCall({
+        contractAddress: APP_CONFIG.contracts.lendingPool.address,
+        contractName: APP_CONFIG.contracts.lendingPool.contractName,
+        functionName: 'repay-usdcx',
         functionArgs: [
-          // Position ID
-          this.stringToCV(positionId),
-          // Repay amount
-          this.uintToCV(amountMicroUSDCx),
+          uintCV(BigInt(amountMicroUSDCx)),
+          contractPrincipalCV(
+            APP_CONFIG.contracts.usdcxToken.address,
+            APP_CONFIG.contracts.usdcxToken.contractName
+          ),
         ],
-        sender: wallet.address,
-        network: this.network,
-        postConditions: [],
+        postConditions,
+        stxAddress: wallet.address,
       });
 
       const transaction: BlockchainTransaction = {
@@ -199,13 +243,11 @@ export class StacksService {
         type: 'repay_debt',
         chain: 'stacks',
         from: wallet.address,
-        to: APP_CONFIG.contracts.vaultManager.address,
+        to: APP_CONFIG.contracts.lendingPool.address,
         amount: amount.toString(),
+        txHash: txId,
         status: 'pending',
         timestamp: Date.now(),
-        metadata: {
-          positionId,
-        },
       };
 
       return transaction;
@@ -223,12 +265,68 @@ export class StacksService {
     supply: SupplyPosition[];
   }> {
     try {
-      // This would fetch from the smart contract or indexer
-      // For now, return empty arrays
-      return {
+      const position = await this.getUserPosition(wallet.address);
+      if (!position) {
+        return { collateral: [], supply: [] };
+      }
+
+      const poolStats = await this.getPoolStats();
+      const positions: { collateral: CollateralPosition[]; supply: SupplyPosition[] } = {
         collateral: [],
         supply: [],
       };
+
+      const symbol = position.collateralSymbol.trim();
+      const assetMeta = COLLATERAL_ASSETS.find(asset => asset.symbol === symbol);
+      const price = await this.getAssetPrice(symbol);
+      const ltv = await this.getAssetLtv(symbol);
+      const collateralValue = (Number(position.collateralAmount) * price) / 1_000_000;
+      const borrowValue = Number(position.borrowedAmount) / 1_000_000;
+
+      if (position.borrowedAmount > 0n) {
+        positions.collateral.push({
+          id: position.positionId.toString(),
+          userAddress: wallet.address,
+          collateralAsset: assetMeta
+            ? { ...assetMeta, price: price / 1_000_000, ltv: Number(ltv) / 100 }
+            : {
+                symbol,
+                name: symbol,
+                chain: 'stacks',
+                decimals: 6,
+                ltv: Number(ltv) / 100,
+                price: price / 1_000_000,
+                icon: 'Ⓢ',
+                minCollateral: 0,
+                maxCollateral: 0,
+              },
+          collateralAmount: position.collateralAmount.toString(),
+          collateralValueUsd: collateralValue,
+          borrowAmount: (Number(position.borrowedAmount) / 1_000_000).toString(),
+          borrowValueUsd: borrowValue,
+          healthFactor: Number(position.healthFactor) / 1_000_000,
+          ltv: Number(ltv) / 100,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+          status: 'active',
+        });
+      }
+
+      if (position.suppliedAmount > 0n) {
+        positions.supply.push({
+          id: position.positionId.toString(),
+          userAddress: wallet.address,
+          supplyAmount: (Number(position.suppliedAmount) / 1_000_000).toString(),
+          supplyValueUsd: Number(position.suppliedAmount) / 1_000_000,
+          apy: Number(poolStats.supplyApyBps) / 100,
+          earnings: '0',
+          earningsValueUsd: 0,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        });
+      }
+
+      return positions;
     } catch (error) {
       console.error('Error fetching user positions:', error);
       return {
@@ -298,24 +396,309 @@ export class StacksService {
     }
   }
 
-  // ============ Helper Methods ============
+  async withdrawSupply(wallet: WalletInfo, amount: number): Promise<BlockchainTransaction> {
+    const amountMicroUSDCx = Math.floor(amount * 1_000_000);
+    const usdcxContractId = this.getUsdcxContractId();
+    const usdcxTokenName = this.getUsdcxTokenName();
+    const lendingPoolContractId = `${APP_CONFIG.contracts.lendingPool.address}.${APP_CONFIG.contracts.lendingPool.contractName}`;
+    const postConditions = [
+      Pc.principal(lendingPoolContractId)
+        .willSendEq(BigInt(amountMicroUSDCx))
+        .ft(usdcxContractId, usdcxTokenName),
+    ];
 
-  private stringToCV(str: string): any {
-    return { type: 'string', value: str };
+    const txId = await this.openContractCall({
+      contractAddress: APP_CONFIG.contracts.lendingPool.address,
+      contractName: APP_CONFIG.contracts.lendingPool.contractName,
+      functionName: 'withdraw-supply',
+      functionArgs: [
+        uintCV(BigInt(amountMicroUSDCx)),
+        contractPrincipalCV(
+          APP_CONFIG.contracts.usdcxToken.address,
+          APP_CONFIG.contracts.usdcxToken.contractName
+        ),
+      ],
+      postConditions,
+      stxAddress: wallet.address,
+    });
+
+    return {
+      id: `${Date.now()}-withdraw`,
+      type: 'withdraw_supply',
+      chain: 'stacks',
+      from: APP_CONFIG.contracts.lendingPool.address,
+      to: wallet.address,
+      amount: amount.toString(),
+      txHash: txId,
+      status: 'pending',
+      timestamp: Date.now(),
+    };
   }
 
-  private uintToCV(uint: number): any {
-    return { type: 'uint', value: uint.toString() };
+  async getPoolStats(): Promise<{
+    totalSupplied: bigint;
+    totalBorrowed: bigint;
+    utilizationBps: bigint;
+    supplyApyBps: bigint;
+    borrowAprBps: bigint;
+    paused: boolean;
+  }> {
+    const result = await fetchCallReadOnlyFunction({
+      contractAddress: APP_CONFIG.contracts.lendingPool.address,
+      contractName: APP_CONFIG.contracts.lendingPool.contractName,
+      functionName: 'get-pool-stats',
+      functionArgs: [],
+      network: getStacksNetwork(),
+      senderAddress: APP_CONFIG.contracts.lendingPool.address,
+    });
+
+    const data = decodeReadOnlyResult(result) as {
+      'total-supplied': bigint;
+      'total-borrowed': bigint;
+      'utilization-bps': bigint;
+      'supply-apy-bps': bigint;
+      'borrow-apr-bps': bigint;
+      paused: boolean;
+    };
+
+    return {
+      totalSupplied: data['total-supplied'],
+      totalBorrowed: data['total-borrowed'],
+      utilizationBps: data['utilization-bps'],
+      supplyApyBps: data['supply-apy-bps'],
+      borrowAprBps: data['borrow-apr-bps'],
+      paused: data.paused,
+    };
   }
 
-  private noneToCV(): any {
-    return { type: 'none' };
+  async getUserPosition(address: string): Promise<{
+    positionId: bigint;
+    owner: string;
+    suppliedAmount: bigint;
+    suppliedAt: bigint;
+    collateralAmount: bigint;
+    collateralSymbol: string;
+    borrowedAmount: bigint;
+    healthFactor: bigint;
+  } | null> {
+    const result = await fetchCallReadOnlyFunction({
+      contractAddress: APP_CONFIG.contracts.lendingPool.address,
+      contractName: APP_CONFIG.contracts.lendingPool.contractName,
+      functionName: 'get-user-position-with-id',
+      functionArgs: [standardPrincipalCV(address)],
+      network: getStacksNetwork(),
+      senderAddress: address,
+    });
+
+    const decoded = decodeReadOnlyResult(result) as {
+      'position-id'?: bigint;
+      owner?: string;
+      'supplied-amount'?: bigint;
+      'supplied-at'?: bigint;
+      'collateral-amount'?: bigint;
+      'collateral-symbol'?: string;
+      'borrowed-amount'?: bigint;
+      'health-factor'?: bigint;
+    } | null;
+
+    if (!decoded) return null;
+
+    return {
+      positionId: decoded['position-id'] || 0n,
+      owner: decoded.owner || address,
+      suppliedAmount: decoded['supplied-amount'] || 0n,
+      suppliedAt: decoded['supplied-at'] || 0n,
+      collateralAmount: decoded['collateral-amount'] || 0n,
+      collateralSymbol: decoded['collateral-symbol'] || 'STX',
+      borrowedAmount: decoded['borrowed-amount'] || 0n,
+      healthFactor: decoded['health-factor'] || 0n,
+    };
   }
 
-  private addressToVersionedBytes(address: string): string {
-    // Convert Stacks address to bytes (simplified)
-    // In production, use proper address encoding
-    return address;
+  async getAssetPrice(symbol: string): Promise<number> {
+    const result = await fetchCallReadOnlyFunction({
+      contractAddress: APP_CONFIG.contracts.lendingPool.address,
+      contractName: APP_CONFIG.contracts.lendingPool.contractName,
+      functionName: 'get-asset-price',
+      functionArgs: [stringAsciiCV(padSymbol(symbol))],
+      network: getStacksNetwork(),
+      senderAddress: APP_CONFIG.contracts.lendingPool.address,
+    });
+
+    const price = decodeReadOnlyResult(result) as bigint;
+    return Number(price);
+  }
+
+  async getAssetLtv(symbol: string): Promise<number> {
+    const result = await fetchCallReadOnlyFunction({
+      contractAddress: APP_CONFIG.contracts.lendingPool.address,
+      contractName: APP_CONFIG.contracts.lendingPool.contractName,
+      functionName: 'get-asset-ltv',
+      functionArgs: [stringAsciiCV(padSymbol(symbol))],
+      network: getStacksNetwork(),
+      senderAddress: APP_CONFIG.contracts.lendingPool.address,
+    });
+
+    const ltv = decodeReadOnlyResult(result) as bigint;
+    return Number(ltv);
+  }
+
+  /**
+   * Deposit STX as collateral (trustless on-chain locking)
+   */
+  async depositSTXCollateral(
+    wallet: WalletInfo,
+    amount: number
+  ): Promise<BlockchainTransaction> {
+    try {
+      const amountMicroSTX = Math.floor(amount * 1_000_000); // STX has 6 decimals
+      const lendingPoolContractId = `${APP_CONFIG.contracts.lendingPool.address}.${APP_CONFIG.contracts.lendingPool.contractName}`;
+
+      // Post condition: user will send exactly this amount of STX
+      const postConditions = [
+        Pc.principal(wallet.address).willSendEq(BigInt(amountMicroSTX)).ustx(),
+      ];
+
+      const txId = await this.openContractCall({
+        contractAddress: APP_CONFIG.contracts.lendingPool.address,
+        contractName: APP_CONFIG.contracts.lendingPool.contractName,
+        functionName: 'deposit-stx-collateral',
+        functionArgs: [uintCV(BigInt(amountMicroSTX))],
+        postConditions,
+        stxAddress: wallet.address,
+      });
+
+      return {
+        id: `${Date.now()}-deposit-stx`,
+        type: 'deposit_collateral',
+        chain: 'stacks',
+        from: wallet.address,
+        to: lendingPoolContractId,
+        amount: amount.toString(),
+        txHash: txId,
+        status: 'pending',
+        timestamp: Date.now(),
+        metadata: {
+          collateralAsset: 'STX',
+        },
+      };
+    } catch (error) {
+      console.error('Error depositing STX collateral:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Withdraw STX collateral (returns STX if health factor allows)
+   */
+  async withdrawSTXCollateral(
+    wallet: WalletInfo,
+    amount: number
+  ): Promise<BlockchainTransaction> {
+    try {
+      const amountMicroSTX = Math.floor(amount * 1_000_000);
+      const lendingPoolContractId = `${APP_CONFIG.contracts.lendingPool.address}.${APP_CONFIG.contracts.lendingPool.contractName}`;
+
+      // Post condition: contract will send exactly this amount of STX
+      const postConditions = [
+        Pc.principal(lendingPoolContractId).willSendEq(BigInt(amountMicroSTX)).ustx(),
+      ];
+
+      const txId = await this.openContractCall({
+        contractAddress: APP_CONFIG.contracts.lendingPool.address,
+        contractName: APP_CONFIG.contracts.lendingPool.contractName,
+        functionName: 'withdraw-stx-collateral',
+        functionArgs: [uintCV(BigInt(amountMicroSTX))],
+        postConditions,
+        stxAddress: wallet.address,
+      });
+
+      return {
+        id: `${Date.now()}-withdraw-stx`,
+        type: 'withdraw_collateral',
+        chain: 'stacks',
+        from: lendingPoolContractId,
+        to: wallet.address,
+        amount: amount.toString(),
+        txHash: txId,
+        status: 'pending',
+        timestamp: Date.now(),
+        metadata: {
+          collateralAsset: 'STX',
+        },
+      };
+    } catch (error) {
+      console.error('Error withdrawing STX collateral:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get user's STX collateral balance
+   */
+  async getSTXCollateral(address: string): Promise<{
+    amount: number;
+    lastPrice: number;
+    depositedAt: number;
+  } | null> {
+    try {
+      const result = await fetchCallReadOnlyFunction({
+        contractAddress: APP_CONFIG.contracts.lendingPool.address,
+        contractName: APP_CONFIG.contracts.lendingPool.contractName,
+        functionName: 'get-stx-collateral',
+        functionArgs: [standardPrincipalCV(address)],
+        network: getStacksNetwork(),
+        senderAddress: address,
+      });
+
+      const decoded = decodeReadOnlyResult(result) as {
+        amount?: bigint;
+        'last-price'?: bigint;
+        'deposited-at'?: bigint;
+      } | null;
+
+      if (!decoded || !decoded.amount) return null;
+
+      return {
+        amount: Number(decoded.amount) / 1_000_000,
+        lastPrice: Number(decoded['last-price'] || 0) / 1_000_000,
+        depositedAt: Number(decoded['deposited-at'] || 0),
+      };
+    } catch (error) {
+      console.error('Error fetching STX collateral:', error);
+      return null;
+    }
+  }
+
+  async openContractCall(options: {
+    contractAddress: string;
+    contractName: string;
+    functionName: string;
+    functionArgs: ClarityValue[];
+    postConditions: any[];
+    stxAddress?: string;
+  }): Promise<string> {
+    const network = getStacksNetwork();
+    const connectNetwork =
+      APP_CONFIG.network === 'devnet'
+        ? 'devnet'
+        : APP_CONFIG.network === 'testnet'
+          ? 'testnet'
+          : 'mainnet';
+    return new Promise((resolve, reject) => {
+      openContractCall({
+        contractAddress: options.contractAddress,
+        contractName: options.contractName,
+        functionName: options.functionName,
+        functionArgs: options.functionArgs,
+        network: connectNetwork,
+        postConditions: options.postConditions,
+        postConditionMode: PostConditionMode.Deny,
+        stxAddress: options.stxAddress,
+        onFinish: (data) => resolve(data.txId),
+        onCancel: () => reject(new Error('Transaction cancelled')),
+      });
+    });
   }
 }
 

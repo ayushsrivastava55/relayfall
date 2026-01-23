@@ -8,7 +8,6 @@ import { useWallets } from '@/store/WalletContext';
 import type { ChainType, WalletInfo } from '@/types';
 import { stacksService } from '@/blockchain/stacks/StacksService';
 import { ethereumService } from '@/blockchain/ethereum/EthereumService';
-import { solanaService } from '@/blockchain/solana/SolanaService';
 
 export interface UseWalletConnectionReturn {
   isConnecting: boolean;
@@ -145,7 +144,11 @@ export function useWalletConnection(): UseWalletConnectionReturn {
           balance = await ethereumService.getETHBalance(wallet.address as any);
           break;
         case 'solana':
-          balance = await solanaService.getSOLBalance(wallet.address);
+          // Lazy-load Solana dependencies to avoid bundling issues in browsers
+          {
+            const { solanaService } = await import('@/blockchain/solana/SolanaService');
+            balance = await solanaService.getSOLBalance(wallet.address);
+          }
           break;
         case 'bitcoin':
           // Bitcoin doesn't have traditional balance queries

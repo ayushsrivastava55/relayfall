@@ -97,6 +97,12 @@ const Borrow = () => {
       return;
     }
 
+    const collateralNumeric = parseFloat(collateralAmount);
+    if (!Number.isInteger(collateralNumeric)) {
+      toast.error('Collateral amount must be a whole number in this MVP');
+      return;
+    }
+
     // Validate health factor
     if (healthFactor < 1.5) {
       toast.error('Health factor too low. Please reduce borrow amount or increase collateral.');
@@ -253,7 +259,7 @@ const Borrow = () => {
                         className="text-2xl h-16 pr-20 bg-secondary/30 border-border"
                         min={selectedAsset.minCollateral}
                         max={selectedAsset.maxCollateral}
-                        step="0.0001"
+                        step="1"
                       />
                       <span className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground font-bold">
                         {selectedAsset.symbol}

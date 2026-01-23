@@ -1,0 +1,19 @@
+[project]
+name = "relayfall"
+description = "RelayFall - Cross-chain lending protocol with Pyth oracle integration"
+contracts = []
+
+[contracts.usdcx-token-v3]
+path = "src/blockchain/contracts/usdcx-token-v3.clar"
+clarity_version = 2
+epoch = 2.1
+
+[contracts.lending-pool-v3]
+path = "src/blockchain/contracts/lending-pool-v3.clar"
+clarity_version = 2
+epoch = 2.1
+
+[contracts.lending-pool-v4]
+path = "src/blockchain/contracts/lending-pool-v4.clar"
+clarity_version = 3
+epoch = 3.0
