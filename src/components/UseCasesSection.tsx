@@ -33,7 +33,7 @@ export const UseCasesSection = () => {
         </motion.span>
 
         <div className="mb-20">
-          {["What", "builders", "are already", "powering with", "StackLend."].map((line, index) => (
+          {["What", "builders", "are already", "powering with", "RelayFall."].map((line, index) => (
             <div key={index} className="overflow-hidden">
               <motion.h2
                 initial={{ y: 60, opacity: 0 }}

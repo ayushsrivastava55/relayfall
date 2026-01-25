@@ -14,6 +14,8 @@ import Borrow from "./pages/Borrow";
 import Supply from "./pages/Supply";
 import Markets from "./pages/Markets";
 import Bridge from "./pages/Bridge";
+import Positions from "./pages/Positions";
+import History from "./pages/History";
 import NotFound from "./pages/NotFound";
 import { APP_CONFIG } from './config';
 
@@ -61,6 +63,8 @@ const App = () => {
                   <Route path="/app/supply" element={<Supply />} />
                   <Route path="/app/markets" element={<Markets />} />
                   <Route path="/app/bridge" element={<Bridge />} />
+                  <Route path="/app/positions" element={<Positions />} />
+                  <Route path="/app/history" element={<History />} />
                   {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
                   <Route path="*" element={<NotFound />} />
                 </Routes>

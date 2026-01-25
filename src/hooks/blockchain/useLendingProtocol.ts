@@ -141,17 +141,25 @@ export function useLendingProtocol() {
         throw new Error('Stacks wallet not connected');
       }
 
-      // Depending on collateral type, connect to appropriate chain
       const { collateralAsset, collateralAmount, borrowAmount } = params;
-
       let tx: BlockchainTransaction;
 
-      tx = await stacksService.borrowUSDCx(
-        wallets.stacks!,
-        collateralAsset,
-        collateralAmount,
-        borrowAmount
-      );
+      if (collateralAsset.symbol === 'STX') {
+        // For STX: use combined deposit-and-borrow function (single atomic transaction)
+        tx = await stacksService.depositSTXAndBorrow(
+          wallets.stacks!,
+          collateralAmount,
+          borrowAmount
+        );
+      } else {
+        // For other assets (BTC, ETH, SOL): use attestation-based borrow
+        tx = await stacksService.borrowUSDCx(
+          wallets.stacks!,
+          collateralAsset,
+          collateralAmount,
+          borrowAmount
+        );
+      }
 
       setPendingTransactions(prev => [...prev, tx]);
       return tx;
@@ -159,6 +167,7 @@ export function useLendingProtocol() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['userPositions'] });
       queryClient.invalidateQueries({ queryKey: ['poolStats'] });
+      queryClient.invalidateQueries({ queryKey: ['stxCollateral'] });
     },
   });
 

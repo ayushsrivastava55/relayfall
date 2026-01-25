@@ -102,6 +102,7 @@ export type TransactionStatus = 'pending' | 'confirming' | 'confirmed' | 'failed
 export type TransactionType =
   | 'connect_wallet'
   | 'supply_collateral'
+  | 'deposit_collateral'
   | 'borrow_usdcx'
   | 'repay_debt'
   | 'withdraw_collateral'

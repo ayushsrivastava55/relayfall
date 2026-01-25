@@ -1,11 +1,11 @@
 /**
  * Deploy RelayFall contracts to Stacks Testnet
- * 
+ *
  * Prerequisites:
  * 1. Get testnet STX from: https://explorer.hiro.so/sandbox/faucet?chain=testnet
- * 2. Set DEPLOYER_MNEMONIC environment variable
- * 
- * Usage: DEPLOYER_MNEMONIC="your mnemonic here" npx ts-node scripts/deploy-testnet.ts
+ * 2. Set TESTNET_PRIVATE_KEY in .env file
+ *
+ * Usage: npx ts-node scripts/deploy-testnet.ts
  */
 
 import {
@@ -13,10 +13,16 @@ import {
   broadcastTransaction,
   AnchorMode,
   PostConditionMode,
+  getAddressFromPrivateKey,
+  TransactionVersion,
 } from '@stacks/transactions';
 import { StacksTestnet } from '@stacks/network';
 import * as fs from 'fs';
 import * as path from 'path';
+import * as dotenv from 'dotenv';
+
+// Load .env file
+dotenv.config();
 
 const TESTNET_API = 'https://api.testnet.hiro.so';
 
@@ -82,23 +88,20 @@ async function main() {
   console.log('='.repeat(60));
   console.log('RelayFall - Testnet Contract Deployment');
   console.log('='.repeat(60));
-  
-  const mnemonic = process.env.DEPLOYER_MNEMONIC;
-  if (!mnemonic) {
-    console.error('❌ DEPLOYER_MNEMONIC environment variable not set');
-    console.log('\nUsage:');
-    console.log('  DEPLOYER_MNEMONIC="your 24-word mnemonic" npx ts-node scripts/deploy-testnet.ts');
+
+  const privateKey = process.env.TESTNET_PRIVATE_KEY;
+  if (!privateKey) {
+    console.error('❌ TESTNET_PRIVATE_KEY not set in .env file');
+    console.log('\nAdd to your .env file:');
+    console.log('  TESTNET_PRIVATE_KEY=your_private_key_here');
     console.log('\nGet testnet STX from:');
     console.log('  https://explorer.hiro.so/sandbox/faucet?chain=testnet');
     process.exit(1);
   }
-  
-  // Import wallet functions dynamically to get address
-  const { generateWallet, getStxAddress } = await import('@stacks/wallet-sdk');
-  const wallet = await generateWallet({ secretKey: mnemonic, password: '' });
-  const account = wallet.accounts[0];
-  const address = getStxAddress({ account, transactionVersion: 0x80 }); // testnet
-  
+
+  // Get address from private key
+  const address = getAddressFromPrivateKey(privateKey, TransactionVersion.Testnet);
+
   console.log(`\n📍 Deployer address: ${address}`);
   
   // Check balance
@@ -119,9 +122,10 @@ async function main() {
   console.log(`🔢 Starting nonce: ${nonce}`);
   
   // Contracts to deploy
+  // Note: lending-pool-v5 includes STX collateral functions
   const contracts = [
-    { name: 'usdcx-token-v3', path: 'src/blockchain/contracts/usdcx-token-v3.clar' },
-    { name: 'lending-pool-v4', path: 'src/blockchain/contracts/lending-pool-v4.clar' },
+    // { name: 'usdcx-token-v3', path: 'src/blockchain/contracts/usdcx-token-v3.clar' },
+    { name: 'lending-pool-v5', path: 'src/blockchain/contracts/lending-pool-v5.clar' },
   ];
   
   const results: DeployResult[] = [];

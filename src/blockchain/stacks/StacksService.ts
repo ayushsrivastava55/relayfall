@@ -19,9 +19,14 @@ import { APP_CONFIG, COLLATERAL_ASSETS } from '@/config';
 import { decodeReadOnlyResult, getStacksNetwork, padSymbol } from './clarity';
 
 export class StacksService {
-  private getUsdcxContractId() {
+  private getUsdcxContractId(): `${string}.${string}` {
     const { address, contractName } = APP_CONFIG.contracts.usdcxToken;
-    return `${address}.${contractName}`;
+    return `${address}.${contractName}` as `${string}.${string}`;
+  }
+
+  private getLendingPoolContractId(): `${string}.${string}` {
+    const { address, contractName } = APP_CONFIG.contracts.lendingPool;
+    return `${address}.${contractName}` as `${string}.${string}`;
   }
 
   private getUsdcxTokenName() {
@@ -30,21 +35,41 @@ export class StacksService {
 
   /**
    * Get STX balance for an address
+   * @see https://docs.hiro.so/stacks/api/accounts/stx-balances
    */
   async getSTXBalance(address: string): Promise<number> {
     try {
-      const url = `${APP_CONFIG.stacks.apiUrl}/v2/accounts/${address}?proof=0`;
+      // Validate address format - Stacks addresses are 40-41 chars and start with S (mainnet) or ST (testnet)
+      if (!address || typeof address !== 'string') {
+        console.error('Invalid Stacks address: address is null or not a string');
+        return 0;
+      }
+
+      if (address.length < 40 || (!address.startsWith('S') && !address.startsWith('ST'))) {
+        console.error('Invalid Stacks address format:', address, 'Length:', address.length);
+        return 0;
+      }
+
+      // Use the correct API URL from config
+      const url = `${APP_CONFIG.stacks.apiUrl}/extended/v1/address/${address}/balances`;
       const response = await fetch(url);
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        console.error(`STX balance API error: ${response.status}`, errorText);
+        return 0;
+      }
+
       const data = await response.json();
 
-      if (data && data.balance) {
-        // Convert micro-STX to STX (divide by 1,000,000)
-        return parseInt(data.balance, 10) / 1_000_000;
+      if (data && data.stx && data.stx.balance) {
+        // Balance is returned as string in micro-STX
+        return parseInt(data.stx.balance, 10) / 1_000_000;
       }
       return 0;
     } catch (error) {
       console.error('Error fetching STX balance:', error);
-      throw error;
+      return 0;
     }
   }
 
@@ -159,7 +184,7 @@ export class StacksService {
       const collateralWhole = Math.floor(collateralAmount);
       const usdcxContractId = this.getUsdcxContractId();
       const usdcxTokenName = this.getUsdcxTokenName();
-      const lendingPoolContractId = `${APP_CONFIG.contracts.lendingPool.address}.${APP_CONFIG.contracts.lendingPool.contractName}`;
+      const lendingPoolContractId = this.getLendingPoolContractId();
       const postConditions = [
         Pc.principal(lendingPoolContractId)
           .willSendEq(BigInt(borrowMicroUSDCx))
@@ -266,7 +291,11 @@ export class StacksService {
   }> {
     try {
       const position = await this.getUserPosition(wallet.address);
+      
+      console.log('getUserPositions - raw position:', position);
+      
       if (!position) {
+        console.log('getUserPositions - no position found');
         return { collateral: [], supply: [] };
       }
 
@@ -276,43 +305,13 @@ export class StacksService {
         supply: [],
       };
 
-      const symbol = position.collateralSymbol.trim();
-      const assetMeta = COLLATERAL_ASSETS.find(asset => asset.symbol === symbol);
-      const price = await this.getAssetPrice(symbol);
-      const ltv = await this.getAssetLtv(symbol);
-      const collateralValue = (Number(position.collateralAmount) * price) / 1_000_000;
-      const borrowValue = Number(position.borrowedAmount) / 1_000_000;
-
-      if (position.borrowedAmount > 0n) {
-        positions.collateral.push({
-          id: position.positionId.toString(),
-          userAddress: wallet.address,
-          collateralAsset: assetMeta
-            ? { ...assetMeta, price: price / 1_000_000, ltv: Number(ltv) / 100 }
-            : {
-                symbol,
-                name: symbol,
-                chain: 'stacks',
-                decimals: 6,
-                ltv: Number(ltv) / 100,
-                price: price / 1_000_000,
-                icon: 'Ⓢ',
-                minCollateral: 0,
-                maxCollateral: 0,
-              },
-          collateralAmount: position.collateralAmount.toString(),
-          collateralValueUsd: collateralValue,
-          borrowAmount: (Number(position.borrowedAmount) / 1_000_000).toString(),
-          borrowValueUsd: borrowValue,
-          healthFactor: Number(position.healthFactor) / 1_000_000,
-          ltv: Number(ltv) / 100,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-          status: 'active',
-        });
-      }
-
+      // Handle supply position
       if (position.suppliedAmount > 0n) {
+        console.log('getUserPositions - found supply position:', {
+          suppliedAmount: position.suppliedAmount,
+          suppliedAmountFormatted: Number(position.suppliedAmount) / 1_000_000,
+        });
+        
         positions.supply.push({
           id: position.positionId.toString(),
           userAddress: wallet.address,
@@ -324,8 +323,74 @@ export class StacksService {
           createdAt: Date.now(),
           updatedAt: Date.now(),
         });
+      } else {
+        console.log('getUserPositions - no supply position (suppliedAmount is 0)');
       }
 
+      // Handle collateral/borrow position
+      if (position.borrowedAmount > 0n || position.collateralAmount > 0n) {
+        const symbol = position.collateralSymbol.trim();
+        const assetMeta = COLLATERAL_ASSETS.find(asset => asset.symbol === symbol);
+        const price = await this.getAssetPrice(symbol);
+        const ltv = await this.getAssetLtv(symbol);
+        // Convert micro-STX to STX and calculate USD value correctly
+        const collateralAmountStx = Number(position.collateralAmount) / 1_000_000;
+        const priceUsd = price / 1_000_000; // Convert price from micro-units
+        const collateralValue = collateralAmountStx * priceUsd;
+        const borrowValue = Number(position.borrowedAmount) / 1_000_000;
+
+        // Get LTV ratio (stored in basis points, so divide by 10000)
+        // LTV is for max borrow amount, health factor uses liquidation threshold (LTV + buffer)
+        const ltvRatio = Number(ltv) / 10000; // 6500 / 10000 = 0.65 (65%)
+
+        // Calculate health factor using a slightly higher threshold for safety
+        // Using 83% of LTV as the safe threshold (liquidation happens at lower LTV)
+        const liquidationThreshold = ltvRatio * 0.83; // ~0.54 for STX
+        const calculatedHealthFactor = borrowValue > 0
+          ? (collateralValue * liquidationThreshold) / borrowValue
+          : Infinity; // No debt = infinite health factor
+
+        console.log('getUserPositions - found collateral/borrow position:', {
+          collateralAmount: position.collateralAmount,
+          collateralAmountStx,
+          borrowedAmount: position.borrowedAmount,
+          priceUsd,
+          collateralValue,
+          ltvBps: Number(ltv),
+          ltvRatio,
+          liquidationThreshold,
+          calculatedHealthFactor,
+        });
+
+        positions.collateral.push({
+          id: position.positionId.toString(),
+          userAddress: wallet.address,
+          collateralAsset: assetMeta
+            ? { ...assetMeta, price: priceUsd, ltv: ltvRatio }
+            : {
+                symbol,
+                name: symbol,
+                chain: 'stacks',
+                decimals: 6,
+                ltv: ltvRatio,
+                price: priceUsd,
+                icon: 'Ⓢ',
+                minCollateral: 0,
+                maxCollateral: 0,
+              },
+          collateralAmount: collateralAmountStx.toString(),
+          collateralValueUsd: collateralValue,
+          borrowAmount: borrowValue.toString(),
+          borrowValueUsd: borrowValue,
+          healthFactor: calculatedHealthFactor,
+          ltv: ltvRatio,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+          status: 'active',
+        });
+      }
+
+      console.log('getUserPositions - final positions:', positions);
       return positions;
     } catch (error) {
       console.error('Error fetching user positions:', error);
@@ -400,7 +465,7 @@ export class StacksService {
     const amountMicroUSDCx = Math.floor(amount * 1_000_000);
     const usdcxContractId = this.getUsdcxContractId();
     const usdcxTokenName = this.getUsdcxTokenName();
-    const lendingPoolContractId = `${APP_CONFIG.contracts.lendingPool.address}.${APP_CONFIG.contracts.lendingPool.contractName}`;
+    const lendingPoolContractId = this.getLendingPoolContractId();
     const postConditions = [
       Pc.principal(lendingPoolContractId)
         .willSendEq(BigInt(amountMicroUSDCx))
@@ -481,38 +546,51 @@ export class StacksService {
     borrowedAmount: bigint;
     healthFactor: bigint;
   } | null> {
-    const result = await fetchCallReadOnlyFunction({
-      contractAddress: APP_CONFIG.contracts.lendingPool.address,
-      contractName: APP_CONFIG.contracts.lendingPool.contractName,
-      functionName: 'get-user-position-with-id',
-      functionArgs: [standardPrincipalCV(address)],
-      network: getStacksNetwork(),
-      senderAddress: address,
-    });
+    try {
+      const result = await fetchCallReadOnlyFunction({
+        contractAddress: APP_CONFIG.contracts.lendingPool.address,
+        contractName: APP_CONFIG.contracts.lendingPool.contractName,
+        functionName: 'get-user-position-with-id',
+        functionArgs: [standardPrincipalCV(address)],
+        network: getStacksNetwork(),
+        senderAddress: address,
+      });
 
-    const decoded = decodeReadOnlyResult(result) as {
-      'position-id'?: bigint;
-      owner?: string;
-      'supplied-amount'?: bigint;
-      'supplied-at'?: bigint;
-      'collateral-amount'?: bigint;
-      'collateral-symbol'?: string;
-      'borrowed-amount'?: bigint;
-      'health-factor'?: bigint;
-    } | null;
+      const decoded = decodeReadOnlyResult(result) as {
+        'position-id'?: bigint;
+        owner?: string;
+        'supplied-amount'?: bigint;
+        'supplied-at'?: bigint;
+        'supplied-index'?: bigint;
+        'collateral-amount'?: bigint;
+        'collateral-symbol'?: string;
+        'borrowed-amount'?: bigint;
+        'borrowed-index'?: bigint;
+        'created-at'?: bigint;
+        'health-factor'?: bigint;
+      } | null;
 
-    if (!decoded) return null;
+      console.log('getUserPosition decoded:', decoded);
 
-    return {
-      positionId: decoded['position-id'] || 0n,
-      owner: decoded.owner || address,
-      suppliedAmount: decoded['supplied-amount'] || 0n,
-      suppliedAt: decoded['supplied-at'] || 0n,
-      collateralAmount: decoded['collateral-amount'] || 0n,
-      collateralSymbol: decoded['collateral-symbol'] || 'STX',
-      borrowedAmount: decoded['borrowed-amount'] || 0n,
-      healthFactor: decoded['health-factor'] || 0n,
-    };
+      if (!decoded) {
+        console.log('No position found for address:', address);
+        return null;
+      }
+
+      return {
+        positionId: decoded['position-id'] || 0n,
+        owner: decoded.owner || address,
+        suppliedAmount: decoded['supplied-amount'] || 0n,
+        suppliedAt: decoded['created-at'] || 0n,
+        collateralAmount: decoded['collateral-amount'] || 0n,
+        collateralSymbol: decoded['collateral-symbol'] || 'STX',
+        borrowedAmount: decoded['borrowed-amount'] || 0n,
+        healthFactor: decoded['health-factor'] || 0n,
+      };
+    } catch (error) {
+      console.error('Error in getUserPosition:', error);
+      return null;
+    }
   }
 
   async getAssetPrice(symbol: string): Promise<number> {
@@ -552,7 +630,7 @@ export class StacksService {
   ): Promise<BlockchainTransaction> {
     try {
       const amountMicroSTX = Math.floor(amount * 1_000_000); // STX has 6 decimals
-      const lendingPoolContractId = `${APP_CONFIG.contracts.lendingPool.address}.${APP_CONFIG.contracts.lendingPool.contractName}`;
+      const lendingPoolContractId = this.getLendingPoolContractId();
 
       // Post condition: user will send exactly this amount of STX
       const postConditions = [
@@ -597,7 +675,7 @@ export class StacksService {
   ): Promise<BlockchainTransaction> {
     try {
       const amountMicroSTX = Math.floor(amount * 1_000_000);
-      const lendingPoolContractId = `${APP_CONFIG.contracts.lendingPool.address}.${APP_CONFIG.contracts.lendingPool.contractName}`;
+      const lendingPoolContractId = this.getLendingPoolContractId();
 
       // Post condition: contract will send exactly this amount of STX
       const postConditions = [
@@ -629,6 +707,70 @@ export class StacksService {
       };
     } catch (error) {
       console.error('Error withdrawing STX collateral:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Deposit STX and borrow USDCx in a single atomic transaction
+   * This is the production-ready function for STX-backed loans
+   */
+  async depositSTXAndBorrow(
+    wallet: WalletInfo,
+    stxAmount: number,
+    borrowAmount: number
+  ): Promise<BlockchainTransaction> {
+    try {
+      const stxMicroAmount = Math.floor(stxAmount * 1_000_000);
+      const borrowMicroAmount = Math.floor(borrowAmount * 1_000_000);
+      const lendingPoolContractId = this.getLendingPoolContractId();
+      const usdcxContractId = this.getUsdcxContractId();
+      const usdcxTokenName = this.getUsdcxTokenName();
+
+      // Post conditions:
+      // 1. User will send exactly stxAmount STX (collateral deposit)
+      // 2. Contract will send exactly borrowAmount USDCx (loan disbursement)
+      const postConditions = [
+        Pc.principal(wallet.address).willSendEq(BigInt(stxMicroAmount)).ustx(),
+        Pc.principal(lendingPoolContractId)
+          .willSendEq(BigInt(borrowMicroAmount))
+          .ft(usdcxContractId, usdcxTokenName),
+      ];
+
+      const txId = await this.openContractCall({
+        contractAddress: APP_CONFIG.contracts.lendingPool.address,
+        contractName: APP_CONFIG.contracts.lendingPool.contractName,
+        functionName: 'deposit-stx-and-borrow',
+        functionArgs: [
+          uintCV(BigInt(stxMicroAmount)),
+          uintCV(BigInt(borrowMicroAmount)),
+          contractPrincipalCV(
+            APP_CONFIG.contracts.usdcxToken.address,
+            APP_CONFIG.contracts.usdcxToken.contractName
+          ),
+        ],
+        postConditions,
+        stxAddress: wallet.address,
+      });
+
+      return {
+        id: `${Date.now()}-deposit-stx-borrow`,
+        type: 'borrow_usdcx',
+        chain: 'stacks',
+        from: wallet.address,
+        to: lendingPoolContractId,
+        amount: borrowAmount.toString(),
+        txHash: txId,
+        status: 'pending',
+        timestamp: Date.now(),
+        metadata: {
+          collateralAsset: 'STX',
+          collateralAmount: stxAmount.toString(),
+          borrowAmount: borrowAmount.toString(),
+        },
+      };
+    } catch (error) {
+      console.error('Error in deposit STX and borrow:', error);
       throw error;
     }
   }

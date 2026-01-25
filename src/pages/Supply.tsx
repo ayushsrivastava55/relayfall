@@ -43,9 +43,26 @@ const Supply = () => {
     try {
       toast.info('Initiating supply transaction...');
 
-      await supplyMutation.mutateAsync(parseFloat(supplyAmount));
+      const result = await supplyMutation.mutateAsync(parseFloat(supplyAmount));
 
-      toast.success('Supply transaction submitted successfully!');
+      if (result?.txHash) {
+        toast.success(
+          <div>
+            <p className="font-semibold">Supply transaction submitted!</p>
+            <a
+              href={`https://explorer.hiro.so/txid/${result.txHash}?chain=testnet`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-primary underline text-sm"
+            >
+              View on Explorer →
+            </a>
+          </div>,
+          { duration: 10000 }
+        );
+      } else {
+        toast.success('Supply transaction submitted successfully!');
+      }
       setSupplyAmount("");
     } catch (error) {
       console.error('Error supplying:', error);

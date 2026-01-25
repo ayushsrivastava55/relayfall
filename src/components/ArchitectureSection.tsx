@@ -57,7 +57,7 @@ export const ArchitectureSection = () => {
           >
             <div className="bg-card border border-border p-8 md:p-10">
               <h3 className="text-lg md:text-xl font-bold mb-10 text-primary tracking-wide">
-                StackLend Protocol Architecture
+                RelayFall Protocol Architecture
               </h3>
               
               <div className="space-y-8">

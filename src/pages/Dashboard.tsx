@@ -26,7 +26,7 @@ const Dashboard = () => {
           animate={{ opacity: 1, y: 0 }}
           className="mb-12"
         >
-          <h1 className="text-3xl md:text-4xl font-bold mb-2">Welcome to StackLend</h1>
+          <h1 className="text-3xl md:text-4xl font-bold mb-2">Welcome to RelayFall</h1>
           <p className="text-muted-foreground text-lg">
             Borrow USDCx on Stacks using cross-chain collateral
           </p>

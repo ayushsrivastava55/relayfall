@@ -9,11 +9,12 @@ import { AlertTriangle, ArrowRight, Info, Wallet, ChevronDown, Loader2 } from "l
 import { useState, useEffect } from "react";
 import { useWalletConnection } from "@/hooks/wallet/useWalletConnection";
 import { useLendingProtocol } from "@/hooks/blockchain/useLendingProtocol";
+import { stacksService } from "@/blockchain/stacks/StacksService";
 import { toast } from "sonner";
 import type { CollateralAsset } from "@/types";
 
 const Borrow = () => {
-  const { isConnected, connectStacks, connectEthereum, connectSolana, getWalletAddress } = useWalletConnection();
+  const { isConnected, connectStacks, connectEthereum, connectSolana, getWalletAddress, getWallet } = useWalletConnection();
   const {
     collateralAssets,
     calculateMaxBorrow,
@@ -27,6 +28,8 @@ const Borrow = () => {
   const [borrowAmount, setBorrowAmount] = useState("");
   const [showAssetDropdown, setShowAssetDropdown] = useState(false);
   const [isConnectingCollateralChain, setIsConnectingCollateralChain] = useState(false);
+  const [collateralBalance, setCollateralBalance] = useState<number | null>(null);
+  const [isLoadingBalance, setIsLoadingBalance] = useState(false);
 
   // Update selected asset when prices change
   useEffect(() => {
@@ -35,6 +38,43 @@ const Borrow = () => {
       setSelectedAsset(updatedAsset);
     }
   }, [collateralAssets, selectedAsset.symbol]);
+
+  // Fetch collateral balance when asset or wallet changes
+  useEffect(() => {
+    const fetchBalance = async () => {
+      const chain = selectedAsset.chain === 'bitcoin' ? 'stacks' : selectedAsset.chain;
+      if (!isConnected(chain)) {
+        setCollateralBalance(null);
+        return;
+      }
+
+      setIsLoadingBalance(true);
+      try {
+        const wallet = getWallet(chain);
+        if (!wallet || !wallet.address) {
+          setCollateralBalance(null);
+          return;
+        }
+
+        // Fetch balance based on asset type
+        if (selectedAsset.symbol === 'STX') {
+          const balance = await stacksService.getSTXBalance(wallet.address);
+          setCollateralBalance(balance);
+        } else {
+          // For other assets, we'd need to fetch from their respective chains
+          // For now, show null (would need ETH/SOL service integration)
+          setCollateralBalance(null);
+        }
+      } catch (error) {
+        console.error('Error fetching collateral balance:', error);
+        setCollateralBalance(null);
+      } finally {
+        setIsLoadingBalance(false);
+      }
+    };
+
+    fetchBalance();
+  }, [selectedAsset.symbol, selectedAsset.chain, isConnected, getWallet]);
 
   const collateralValue = parseFloat(collateralAmount || "0") * selectedAsset.price;
   const maxBorrow = calculateMaxBorrow(selectedAsset.symbol, parseFloat(collateralAmount || "0"));
@@ -112,13 +152,30 @@ const Borrow = () => {
     try {
       toast.info('Initiating borrow transaction...');
 
-      await borrowMutation.mutateAsync({
+      const result = await borrowMutation.mutateAsync({
         collateralAsset: selectedAsset,
         collateralAmount: parseFloat(collateralAmount),
         borrowAmount: parseFloat(borrowAmount),
       });
 
-      toast.success('Borrow transaction submitted successfully!');
+      if (result?.txHash) {
+        toast.success(
+          <div>
+            <p className="font-semibold">Borrow transaction submitted!</p>
+            <a
+              href={`https://explorer.hiro.so/txid/${result.txHash}?chain=testnet`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-primary underline text-sm"
+            >
+              View on Explorer →
+            </a>
+          </div>,
+          { duration: 10000 }
+        );
+      } else {
+        toast.success('Borrow transaction submitted successfully!');
+      }
       setCollateralAmount("");
       setBorrowAmount("");
     } catch (error) {
@@ -267,12 +324,24 @@ const Borrow = () => {
                     </div>
                     <div className="flex justify-between text-sm text-muted-foreground">
                       <span>≈ ${collateralValue.toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
-                      <span>
-                        Balance: {isConnected(selectedAsset.chain)
-                          ? `${getWalletAddress(selectedAsset.chain)}`
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (collateralBalance !== null && collateralBalance > 0) {
+                            setCollateralAmount(Math.floor(collateralBalance).toString());
+                          }
+                        }}
+                        className="text-primary hover:underline"
+                      >
+                        Balance: {isConnected(selectedAsset.chain === 'bitcoin' ? 'stacks' : selectedAsset.chain)
+                          ? isLoadingBalance
+                            ? 'Loading...'
+                            : collateralBalance !== null
+                              ? `${collateralBalance.toLocaleString(undefined, { maximumFractionDigits: 4 })} ${selectedAsset.symbol}`
+                              : 'N/A'
                           : 'Connect wallet'
                         }
-                      </span>
+                      </button>
                     </div>
                   </div>
                 </div>

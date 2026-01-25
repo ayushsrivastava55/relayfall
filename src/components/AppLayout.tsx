@@ -1,7 +1,7 @@
 import { motion } from "framer-motion";
 import { Link, useLocation } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { Wallet, LayoutDashboard, ArrowDownToLine, ArrowUpFromLine, BarChart3, Menu, X, LogOut, ArrowRightLeft } from "lucide-react";
+import { Wallet, LayoutDashboard, ArrowDownToLine, ArrowUpFromLine, BarChart3, Menu, X, LogOut, ArrowRightLeft, Layers, History } from "lucide-react";
 import { useState } from "react";
 import { useWalletConnection } from "@/hooks/wallet/useWalletConnection";
 import { useAccount, useConnect, useDisconnect } from "wagmi";
@@ -16,6 +16,8 @@ const navItems = [
   { path: "/app/bridge", label: "Bridge", icon: ArrowRightLeft },
   { path: "/app/borrow", label: "Borrow", icon: ArrowDownToLine },
   { path: "/app/supply", label: "Supply", icon: ArrowUpFromLine },
+  { path: "/app/positions", label: "Positions", icon: Layers },
+  { path: "/app/history", label: "History", icon: History },
   { path: "/app/markets", label: "Markets", icon: BarChart3 },
 ];
 
@@ -51,7 +53,7 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
                 <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" strokeWidth="2" stroke="currentColor" fill="none"/>
               </svg>
             </div>
-            <span className="text-foreground font-bold text-lg tracking-tight">StackLend</span>
+            <span className="text-foreground font-bold text-lg tracking-tight">RelayFall</span>
           </Link>
 
           {/* Desktop Nav */}

@@ -64,12 +64,30 @@ export function useCollateralManager() {
     queryKey: ['userCollateral', stacksAddress],
     queryFn: async () => {
       if (!stacksAddress) return null;
-      
+
       try {
         const position = await stacksService.getUserPosition(stacksAddress);
         return position;
       } catch (error) {
         console.error('Error fetching user collateral:', error);
+        return null;
+      }
+    },
+    enabled: !!stacksAddress && isConnected('stacks'),
+    refetchInterval: 10000,
+  });
+
+  // Get user's STX collateral balance from contract
+  const { data: stxCollateral, refetch: refetchSTXCollateral } = useQuery({
+    queryKey: ['stxCollateral', stacksAddress],
+    queryFn: async () => {
+      if (!stacksAddress) return null;
+
+      try {
+        const collateral = await stacksService.getSTXCollateral(stacksAddress);
+        return collateral;
+      } catch (error) {
+        console.error('Error fetching STX collateral:', error);
         return null;
       }
     },
@@ -117,19 +135,22 @@ export function useCollateralManager() {
     return maxBorrowAtLiquidation / borrowedAmount;
   }, [calculateCollateralValue]);
 
-  // Deposit STX collateral (native)
+  // Deposit STX collateral (native) - actually locks STX in contract
   const depositSTXMutation = useMutation({
     mutationFn: async (amount: number) => {
       if (!stacksAddress) throw new Error('Stacks wallet not connected');
-      
-      // For STX, we track it as collateral but don't transfer
-      // The contract will lock STX when borrowing
+      if (!wallets.stacks) throw new Error('Stacks wallet not available');
+
+      // Call the contract to deposit STX collateral
+      const tx = await stacksService.depositSTXCollateral(wallets.stacks, amount);
+
       return {
         symbol: 'STX',
         amount,
         amountUSD: calculateCollateralValue('STX', amount),
+        txHash: tx.txHash,
         sourceChain: 'stacks',
-        status: 'confirmed' as const,
+        status: 'pending' as const,
         timestamp: Date.now(),
       };
     },
@@ -141,6 +162,31 @@ export function useCollateralManager() {
         maxBorrowUSD: prev.maxBorrowUSD + calculateMaxBorrow('STX', deposit.amount),
       }));
       queryClient.invalidateQueries({ queryKey: ['userCollateral'] });
+      queryClient.invalidateQueries({ queryKey: ['stxCollateral'] });
+    },
+  });
+
+  // Withdraw STX collateral - unlocks STX from contract
+  const withdrawSTXMutation = useMutation({
+    mutationFn: async (amount: number) => {
+      if (!stacksAddress) throw new Error('Stacks wallet not connected');
+      if (!wallets.stacks) throw new Error('Stacks wallet not available');
+
+      // Call the contract to withdraw STX collateral
+      const tx = await stacksService.withdrawSTXCollateral(wallets.stacks, amount);
+
+      return {
+        symbol: 'STX',
+        amount,
+        txHash: tx.txHash,
+        timestamp: Date.now(),
+      };
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['userCollateral'] });
+      queryClient.invalidateQueries({ queryKey: ['stxCollateral'] });
+      refetchCollateral();
+      refetchSTXCollateral();
     },
   });
 
@@ -264,7 +310,8 @@ export function useCollateralManager() {
     collateralState,
     collateralAssets,
     userCollateral,
-    
+    stxCollateral,
+
     // Calculations
     calculateCollateralValue,
     calculateMaxBorrow,
@@ -272,13 +319,16 @@ export function useCollateralManager() {
     getCollateralSummary,
     canBorrow,
     getHealthStatus,
-    
+
     // Actions
     depositSTX: depositSTXMutation.mutateAsync,
+    withdrawSTX: withdrawSTXMutation.mutateAsync,
     recordCrossChainDeposit,
     refetchCollateral,
-    
+    refetchSTXCollateral,
+
     // Loading states
     isDepositingSTX: depositSTXMutation.isPending,
+    isWithdrawingSTX: withdrawSTXMutation.isPending,
   };
 }

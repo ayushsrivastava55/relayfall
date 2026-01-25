@@ -24,7 +24,7 @@ export const IntroSection = () => {
           transition={{ duration: 0.6 }}
           className="text-muted-foreground text-sm uppercase tracking-[0.3em] mb-12 block font-medium"
         >
-          Meet StackLend
+          Meet RelayFall
         </motion.span>
 
         <div className="max-w-5xl">

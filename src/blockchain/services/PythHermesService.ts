@@ -17,7 +17,7 @@ import { APP_CONFIG } from '@/config';
 export const PYTH_PRICE_FEED_IDS = {
   BTC: '0xe62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43',
   ETH: '0xff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace',
-  SOL: '0xef0d8b6fda2ceba41e15d5453645d959df9d2066f8b59d56d80337df8ea857d1',
+  SOL: '0xef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d',
   STX: '0xec7a775f46379b5e943c3526b1c8d54cd49749176b0b98e02dde68d1bd335c17',
   USDC: '0xeaa020c61cc479712813461ce153894a96a6c00b21ed0cfc2798d1f9a9e9c94a',
 } as const;
@@ -79,9 +79,8 @@ export class PythHermesService {
 
   constructor() {
     // Use beta endpoint for testnet, main endpoint for mainnet
-    this.hermesEndpoint = APP_CONFIG.network === 'mainnet'
-      ? 'https://hermes.pyth.network'
-      : 'https://hermes-beta.pyth.network';
+    // Use production Hermes endpoint for all environments (beta is deprecated)
+    this.hermesEndpoint = 'https://hermes.pyth.network';
   }
 
   /**

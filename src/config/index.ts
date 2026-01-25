@@ -124,12 +124,12 @@ const MAINNET_CONTRACTS = {
 const TESTNET_CONTRACTS = {
   vaultManager: {
     address: 'ST1Q45DJT4SQF2Q7TPGQS3Q52GBM495QRR4AJYGB5',
-    contractName: 'lending-pool-v4',
+    contractName: 'lending-pool-v7',
     chain: 'stacks' as const,
   },
   lendingPool: {
     address: 'ST1Q45DJT4SQF2Q7TPGQS3Q52GBM495QRR4AJYGB5',
-    contractName: 'lending-pool-v4',
+    contractName: 'lending-pool-v7',
     chain: 'stacks' as const,
   },
   // Official Circle USDCx on Stacks Testnet
@@ -157,12 +157,12 @@ const TESTNET_CONTRACTS = {
 const DEVNET_CONTRACTS = {
   vaultManager: {
     address: 'ST1PQHQKV0RJXZFY1DGX8MNSNYVE3VGZJSRTPGZGM',
-    contractName: 'lending-pool-v4',
+    contractName: 'lending-pool-v6',
     chain: 'stacks' as const,
   },
   lendingPool: {
     address: 'ST1PQHQKV0RJXZFY1DGX8MNSNYVE3VGZJSRTPGZGM',
-    contractName: 'lending-pool-v4',
+    contractName: 'lending-pool-v6',
     chain: 'stacks' as const,
   },
   // Custom USDCx for devnet local testing only
@@ -251,7 +251,7 @@ const PYTH_PRICE_FEED_IDS = {
   testnet: {
     BTC: '0xe62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43',
     ETH: '0xff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace',
-    SOL: '0xef0d8b6fda2ceba41e15d5453645d959df9d2066f8b59d56d80337df8ea857d1',
+    SOL: '0xef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d',
     STX: '0xec7a775f46379b5e943c3526b1c8d54cd49749176b0b98e02dde68d1bd335c17',
     USDC: '0xeaa020c61cc479712813461ce153894a96a6c003d9c934c8987f16a96de6c5c5',
   },
@@ -259,14 +259,14 @@ const PYTH_PRICE_FEED_IDS = {
   mainnet: {
     BTC: '0xe62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43',
     ETH: '0xff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace',
-    SOL: '0xef0d8b6fda2ceba41e15d5453645d959df9d2066f8b59d56d80337df8ea857d1',
+    SOL: '0xef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d',
     STX: '0xec7a775f46379b5e943c3526b1c8d54cd49749176b0b98e02dde68d1bd335c17',
     USDC: '0xeaa020c61cc479712813461ce153894a96a6c003d9c934c8987f16a96de6c5c5',
   },
   devnet: {
     BTC: '0xe62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43',
     ETH: '0xff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace',
-    SOL: '0xef0d8b6fda2ceba41e15d5453645d959df9d2066f8b59d56d80337df8ea857d1',
+    SOL: '0xef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d',
     STX: '0xec7a775f46379b5e943c3526b1c8d54cd49749176b0b98e02dde68d1bd335c17',
     USDC: '0xeaa020c61cc479712813461ce153894a96a6c003d9c934c8987f16a96de6c5c5',
   },
@@ -297,7 +297,7 @@ export const APP_CONFIG: AppConfig = {
     pyth: {
       endpoint: NETWORK === 'mainnet'
         ? 'https://hermes.pyth.network'
-        : 'https://hermes-beta.pyth.network',
+        : 'https://hermes.pyth.network', // Use production endpoint for all (beta is deprecated)
       priceFeedIds: PYTH_PRICE_FEED_IDS[NETWORK],
     },
   },

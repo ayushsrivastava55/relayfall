@@ -16,7 +16,7 @@ export const Footer = () => {
             className="text-center mb-16"
           >
             <h2 className="text-3xl md:text-5xl lg:text-6xl font-bold leading-tight">
-              StackLend is the value creation engine for the decentralized economy
+              RelayFall is the value creation engine for the decentralized economy
             </h2>
             <motion.div
               initial={{ opacity: 0, y: 20 }}
@@ -48,7 +48,7 @@ export const Footer = () => {
                     <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" strokeWidth="2" stroke="currentColor" fill="none"/>
                   </svg>
                 </div>
-                <span className="text-foreground font-bold text-xl tracking-tight">StackLend</span>
+                <span className="text-foreground font-bold text-xl tracking-tight">RelayFall</span>
               </motion.div>
               <p className="text-muted-foreground text-sm leading-relaxed">
                 The first cross-chain lending protocol on Stacks. Borrow USDCx using collateral from any supported blockchain.
@@ -79,7 +79,7 @@ export const Footer = () => {
 
           <div className="mt-16 pt-8 border-t border-border flex flex-col md:flex-row justify-between items-center gap-4">
             <span className="text-muted-foreground text-sm">
-              © 2025 StackLend. All rights reserved.
+              © 2025 RelayFall. All rights reserved.
             </span>
             <div className="flex gap-8">
               <a href="#" className="text-muted-foreground hover:text-foreground transition-colors text-sm">Terms</a>

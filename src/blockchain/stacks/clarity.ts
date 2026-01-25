@@ -25,40 +25,87 @@ export function padSymbol(symbol: string, length = 8): string {
 function parseClarityJson(value: any): any {
   if (!value || typeof value !== 'object') return value;
 
-  switch (value.type) {
-    case 'uint':
-    case 'int':
-      return BigInt(value.value);
-    case 'bool':
-      return value.value;
-    case 'string-ascii':
-    case 'string-utf8':
-      return value.value;
-    case 'optional':
-      if (value.value === null || value.value === undefined) return null;
-      return parseClarityJson(value.value);
-    case 'tuple': {
-      const out: Record<string, any> = {};
-      for (const [k, v] of Object.entries(value.value)) {
-        out[k] = parseClarityJson(v);
+  // If this object has a 'type' field, it's a Clarity value that needs parsing
+  if ('type' in value) {
+    const type = value.type;
+    
+    // Handle string type descriptors (e.g., "(optional ...)", "(tuple ...)")
+    if (typeof type === 'string') {
+      if (type.startsWith('(optional')) {
+        if (!value.value || value.value === null) return null;
+        return parseClarityJson(value.value);
       }
-      return out;
+      
+      if (type.startsWith('(tuple')) {
+        if (!value.value || typeof value.value !== 'object') return value.value;
+        const out: Record<string, any> = {};
+        for (const [k, v] of Object.entries(value.value)) {
+          out[k] = parseClarityJson(v);
+        }
+        return out;
+      }
+      
+      if (type.startsWith('(string-ascii') || type.startsWith('(string-utf8')) {
+        return value.value;
+      }
     }
-    case 'response': {
-      if (value.value?.type === 'ok') {
-        return parseClarityJson(value.value.value);
+    
+    // Handle simple type strings
+    switch (type) {
+      case 'uint':
+      case 'int':
+        return BigInt(value.value);
+      case 'bool':
+        return value.value;
+      case 'string-ascii':
+      case 'string-utf8':
+        return value.value;
+      case 'principal':
+        return value.value;
+      case 'optional':
+        if (value.value === null || value.value === undefined) return null;
+        return parseClarityJson(value.value);
+      case 'tuple': {
+        const out: Record<string, any> = {};
+        for (const [k, v] of Object.entries(value.value)) {
+          out[k] = parseClarityJson(v);
+        }
+        return out;
       }
-      if (value.value?.type === 'err') {
-        throw new Error(`Read-only error: ${JSON.stringify(value.value.value)}`);
+      case 'response': {
+        if (value.value?.type === 'ok') {
+          return parseClarityJson(value.value.value);
+        }
+        if (value.value?.type === 'err') {
+          throw new Error(`Read-only error: ${JSON.stringify(value.value.value)}`);
+        }
+        return parseClarityJson(value.value);
       }
-      return value.value;
+      default:
+        // For unknown types, try to parse the value if it exists
+        if ('value' in value) {
+          return parseClarityJson(value.value);
+        }
+        return value;
     }
-    default:
-      return value.value ?? value;
   }
+  
+  // If no 'type' field, might be a plain object - recursively parse its values
+  if (typeof value === 'object' && value !== null) {
+    const out: Record<string, any> = {};
+    for (const [k, v] of Object.entries(value)) {
+      out[k] = parseClarityJson(v);
+    }
+    return out;
+  }
+  
+  return value;
 }
 
 export function decodeReadOnlyResult(cv: ClarityValue): any {
   const json = cvToJSON(cv);
-  return parseClarityJson(json);
+  const result = parseClarityJson(json);
+  console.log('decodeReadOnlyResult - json:', json);
+  console.log('decodeReadOnlyResult - parsed result:', result);
+  return result;
 }
