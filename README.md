@@ -1,5 +1,8 @@
 # RelayFall - Cross-Chain Lending Platform
 
+<img width="1536" height="1024" alt="ChatGPT Image Jan 26, 2026 at 05_24_19 AM" src="https://github.com/user-attachments/assets/4add13aa-93bd-4dfe-b265-17779ace8998" />
+
+
 > **🏆 USDCx on Stacks Builder Challenge (Jan 19-25, 2026)**
 >
 > RelayFall integrates **official Circle USDCx** via xReserve protocol, enabling programmatic bridging from Ethereum USDC to Stacks USDCx for a seamless cross-chain lending experience.
