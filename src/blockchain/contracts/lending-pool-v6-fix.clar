@@ -3,6 +3,25 @@
 ;; This version updates BOTH the collateral-balances map AND the positions map
 ;; =====================================================================
 
+;; =====================================================================
+;; ERROR CODES
+;; =====================================================================
+(define-constant ERR_NOT_AUTHORIZED (err u1001))
+(define-constant ERR_INVALID_AMOUNT (err u1002))
+(define-constant ERR_INSUFFICIENT_FUNDS (err u1003))
+(define-constant ERR_POSITION_NOT_FOUND (err u1004))
+(define-constant ERR_MIN_COLLATERAL (err u1005))
+(define-constant ERR_UNHEALTHY_POSITION (err u1006))
+
+
+;; =====================================================================
+;; CONSTANTS
+;; =====================================================================
+(define-constant HF_SCALE u1000000)  ;; 1.0 in 6 decimal precision
+(define-constant LIQUIDATION_THRESHOLD u1100000)  ;; 110% = 1.1
+(define-constant MIN_STX_COLLATERAL u1000000)  ;; 1 STX = 1,000,000 microSTX
+(define-constant MIN_COLLATERAL_RATIO u1500000)  ;; 150% minimum collateralization (optional)
+
 (define-public (withdraw-stx-collateral (amount uint))
   (let (
         (caller tx-sender)
@@ -27,6 +46,7 @@
                 ;; Use position's collateral-amount, not collateral-balances amount
                 (new-collateral-amount (- (get collateral-amount position) amount))
                )
+            (asserts! (>= new-collateral-amount MIN_STX_COLLATERAL) (err ERR_MIN_COLLATERAL))
             ;; If user has borrowed, check health factor after withdrawal
             (if (> (get borrowed-amount position) u0)
               (let (
